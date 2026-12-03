@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { formatEtb, titleCase } from "@/lib/finance";
 
@@ -59,6 +59,22 @@ const controlClass = "min-h-10 w-full rounded-lg border border-[var(--betanor-bo
 const labelClass = "mb-1.5 block text-xs font-semibold text-[var(--betanor-muted)]";
 const actionClass = "rounded-lg border border-[var(--betanor-border)] px-3 py-2 text-xs font-semibold text-[var(--betanor-text)] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
 const primaryClass = "rounded-lg bg-[var(--betanor-blue)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40";
+const actionTones = {
+  view: "border-sky-200 bg-gradient-to-br from-white to-sky-50 text-sky-800 shadow-sm hover:border-sky-400 hover:shadow-md",
+  print: "border-violet-200 bg-gradient-to-br from-white to-violet-50 text-violet-800 shadow-sm hover:border-violet-400 hover:shadow-md",
+  update: "border-amber-200 bg-gradient-to-br from-white to-amber-50 text-amber-900 shadow-sm hover:border-amber-400 hover:shadow-md",
+  delete: "border-rose-200 bg-gradient-to-br from-white to-rose-50 text-rose-800 shadow-sm hover:border-rose-400 hover:shadow-md aria-disabled:opacity-55",
+};
+
+function ActionIcon({ mode }: { mode: Exclude<DialogMode, null> }) {
+  const shared = { fill: "none", stroke: "currentColor", strokeLinecap: "round" as const, strokeLinejoin: "round" as const, strokeWidth: 1.8 };
+  return <svg aria-hidden="true" className="size-4 shrink-0 transition-transform group-hover:scale-110" viewBox="0 0 24 24" {...shared}>
+    {mode === "view" ? <><path d="M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></> : null}
+    {mode === "print" ? <><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7zM17 11h.01"/></> : null}
+    {mode === "update" ? <><path d="m14 5 5 5M4 20l4.2-.9L20 7.3 16.7 4 4.9 15.8 4 20Z"/><path d="M13 20h7"/></> : null}
+    {mode === "delete" ? <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/></> : null}
+  </svg>;
+}
 
 function escapeHtml(value: string | number | null | undefined) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -86,6 +102,7 @@ export function InvoiceDialogActions({ invoice, customers, projects, workspace, 
   const [mode, setMode] = useState<DialogMode>(null);
   const [printBlocked, setPrintBlocked] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const dragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
   const canChange = canManage && invoice.status === "draft" && invoice.receipts.length === 0;
   const canDelete = canManage && invoice.status === "draft" && invoice.receipts.length === 0;
 
@@ -98,19 +115,47 @@ export function InvoiceDialogActions({ invoice, customers, projects, workspace, 
 
   const close = () => { setMode(null); setPrintBlocked(false); };
   const print = () => setPrintBlocked(!startPrint(invoice, workspace));
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    dialog.style.position = "fixed";
+    dialog.style.margin = "0";
+    dialog.style.right = "auto";
+    dialog.style.bottom = "auto";
+    dialog.style.transform = "none";
+    dialog.style.left = `${rect.left}px`;
+    dialog.style.top = `${rect.top}px`;
+    dragRef.current = { offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const dialog = dialogRef.current;
+    const drag = dragRef.current;
+    if (!dialog || !drag) return;
+    const rect = dialog.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+    const left = Math.min(Math.max(8, event.clientX - drag.offsetX), maxLeft);
+    const top = Math.min(Math.max(8, event.clientY - drag.offsetY), maxTop);
+    dialog.style.left = `${left}px`;
+    dialog.style.top = `${top}px`;
+  };
+  const endDrag = () => { dragRef.current = null; };
 
   return <>
-    <div className="flex flex-wrap items-center gap-2">
-      <button className={actionClass} onClick={() => setMode("view")} type="button">View</button>
-      <button className={actionClass} onClick={() => setMode("print")} type="button">Print</button>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <button className={`group inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition hover:-translate-y-0.5 sm:px-3 sm:text-xs ${actionTones.view}`} onClick={() => setMode("view")} type="button"><ActionIcon mode="view"/>View</button>
+      <button className={`group inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition hover:-translate-y-0.5 sm:px-3 sm:text-xs ${actionTones.print}`} onClick={() => setMode("print")} type="button"><ActionIcon mode="print"/>Print</button>
       {canManage ? <>
-        <button aria-disabled={!canChange} className={actionClass} onClick={() => setMode("update")} title={canChange ? "Update invoice" : "Only unpaid draft invoices can be updated"} type="button">Update</button>
-        <button aria-disabled={!canDelete} className={actionClass} onClick={() => setMode("delete")} title={canDelete ? "Delete invoice draft" : "Only unpaid draft invoices can be deleted"} type="button">Delete</button>
+        <button aria-disabled={!canChange} className={`group inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition hover:-translate-y-0.5 sm:px-3 sm:text-xs ${actionTones.update} ${canChange ? "" : "opacity-50"}`} onClick={() => setMode("update")} title={canChange ? "Update invoice" : "Only unpaid draft invoices can be updated"} type="button"><ActionIcon mode="update"/>Update</button>
+        <button aria-disabled={!canDelete} className={`group inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition hover:-translate-y-0.5 sm:px-3 sm:text-xs ${actionTones.delete} ${canDelete ? "" : "opacity-50"}`} onClick={() => setMode("delete")} title={canDelete ? "Delete invoice draft" : "Only unpaid draft invoices can be deleted"} type="button"><ActionIcon mode="delete"/>Delete</button>
       </> : null}
     </div>
 
     <dialog ref={dialogRef} aria-labelledby={`invoice-dialog-title-${invoice.id}`} className="max-h-[92vh] w-[min(94vw,860px)] overflow-y-auto rounded-2xl border border-[var(--betanor-border)] bg-white p-0 text-[var(--betanor-text)] shadow-2xl backdrop:bg-slate-950/45" onCancel={(event) => { event.preventDefault(); close(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-[var(--betanor-border)] bg-white px-6 py-4"><div><p className="text-xs font-semibold tracking-wide text-[var(--betanor-blue)] uppercase">Invoice · {titleCase(invoice.status)}</p><h2 className="mt-1 text-lg font-semibold text-[var(--betanor-navy)]" id={`invoice-dialog-title-${invoice.id}`}>{invoice.invoiceNumber}</h2></div><button aria-label="Close dialog" className={actionClass} onClick={close} type="button">Close</button></div>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--betanor-border)] bg-white px-4 py-3 sm:px-6 sm:py-4"><div className="flex min-w-0 flex-1 touch-none cursor-move items-center gap-3" onPointerCancel={endDrag} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}><span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-lg leading-none text-[var(--betanor-blue)]">⠿</span><span className="min-w-0"><span className="block text-xs font-semibold tracking-wide text-[var(--betanor-blue)] uppercase">Invoice · {titleCase(invoice.status)}</span><h2 className="mt-1 truncate text-base font-semibold text-[var(--betanor-navy)] sm:text-lg" id={`invoice-dialog-title-${invoice.id}`}>{invoice.invoiceNumber}</h2><span className="hidden text-[10px] text-[var(--betanor-muted)] sm:block">Drag here to move this window</span></span></div><button aria-label="Close dialog" className={actionClass} onClick={close} type="button">Close</button></div>
 
       {mode === "view" ? <div className="space-y-6 p-6"><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"><Value label="Customer" value={invoice.customerName}/><Value label="Project" value={invoice.projectName}/><Value label="Service / deliverable" value={invoice.description}/><Value label="Issue date" value={invoice.issuedOn}/><Value label="Due date" value={invoice.dueOn}/><Value label="Place of supply" value={invoice.placeOfSupply}/><Value label="Customer TIN" value={invoice.customerTin}/><Value label="Customer VAT registration" value={invoice.customerVat}/><Value label="Betanor TIN" value={invoice.supplierTin || workspace.tin}/><Value label="Payment terms" value={invoice.paymentTerms}/><Value label="Subtotal" value={formatEtb(invoice.subtotal)}/><Value label={`VAT (${invoice.vatRate}%)`} value={formatEtb(invoice.taxAmount)}/><Value label="Invoice total" value={formatEtb(invoice.totalAmount)}/><Value label="Received" value={formatEtb(invoice.totalAmount - invoice.outstanding)}/><Value label="Outstanding" value={formatEtb(invoice.outstanding)}/></div><section><h3 className="text-sm font-semibold text-[var(--betanor-navy)]">Receipts and withholding</h3>{invoice.receipts.length ? <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--betanor-border)]"><table className="w-full min-w-[650px] text-left text-xs"><thead className="bg-slate-50 text-[var(--betanor-muted)]"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Cash</th><th className="px-3 py-2">Withholding</th><th className="px-3 py-2">Certificate</th><th className="px-3 py-2">Method / reference</th></tr></thead><tbody>{invoice.receipts.map((receipt, index) => <tr className="border-t border-[var(--betanor-border)]" key={`${receipt.receivedOn}-${index}`}><td className="px-3 py-2">{receipt.receivedOn}</td><td className="px-3 py-2">{formatEtb(receipt.amount)}</td><td className="px-3 py-2">{formatEtb(receipt.withholdingAmount)}{receipt.withholdingRate ? ` · ${receipt.withholdingRate}%` : ""}</td><td className="px-3 py-2">{receipt.certificateNumber || "—"}{receipt.certificateDate ? ` · ${receipt.certificateDate}` : ""}</td><td className="px-3 py-2">{[receipt.method, receipt.reference].filter(Boolean).join(" · ") || "—"}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-[var(--betanor-muted)]">No receipts recorded.</p>}</section><div className="flex justify-end"><button className={actionClass} onClick={close} type="button">Done</button></div></div> : null}
 
