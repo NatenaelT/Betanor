@@ -1,4 +1,5 @@
 import { createSmtpTransport, getMailboxPassword, mailboxSettings, safeMessageHtml } from "@/lib/emails/mailbox";
+import type { EmailPdfAttachment } from "@/lib/emails/letter-attachments";
 import { sanitizeLetterHtml } from "@/lib/letters/sanitize";
 import { createClient } from "@/lib/supabase/server";
 import { resolveWorkspace } from "@/lib/workspace-context";
@@ -22,6 +23,7 @@ export async function deliverPortalEmail(input: {
   subject: string;
   body: string;
   bodyHtml?: string;
+  attachments?: EmailPdfAttachment[];
   replyTo: string;
 }) {
   const { data: authData } = await input.supabase.auth.getUser();
@@ -51,6 +53,7 @@ export async function deliverPortalEmail(input: {
       subject: input.subject,
       text: body,
       html: appendSignature ? `${html}<br/><br/>${safeMessageHtml(signature)}` : html,
+      attachments: input.attachments,
     });
     return { configured: true as const, messageId: result.messageId };
   } finally {

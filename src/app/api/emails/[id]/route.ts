@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { normalizeEmailContent } from "@/lib/emails/content";
+import { createLetterPdfAttachments, EmailLetterAttachmentError } from "@/lib/emails/letter-attachments";
 import { deliverPortalEmail, emailAuth, normalizeAddresses } from "@/lib/emails/server";
 import { verifyEmailRelatedRecord } from "@/lib/emails/related";
 
@@ -89,6 +90,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (body.action !== "send") return NextResponse.json({ id, status: "DRAFT" });
 
   try {
+    const letterAttachments = await createLetterPdfAttachments({
+      supabase,
+      workspaceId: access.workspaceId,
+      workspace: access.workspace ?? { name: "Betanor" },
+      letterIds: verified.filter((item) => item.module === "letters").map((item) => item.recordId),
+      canDownload: access.permissions.has("letters.download"),
+    });
     const sent = await deliverPortalEmail({
       supabase,
       workspaceId: access.workspaceId,
@@ -98,6 +106,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       subject,
       body: bodyText,
       bodyHtml,
+      attachments: letterAttachments,
       replyTo: existing.sender_email,
     });
     if (!sent.configured) return NextResponse.json({ id, status: "DRAFT", error: "The message is saved as a draft, but SMTP delivery is not configured for the portal yet." }, { status: 503 });
@@ -107,6 +116,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   } catch (error) {
     await supabase.from("email_messages").update({ status: "DRAFT", mail_folder: "DRAFTS", delivery_error: "SMTP delivery failed. This message remains a draft; check the mail settings and retry." }).eq("id", id).eq("status", "DRAFT");
     console.error("Betanor outbound email delivery failed", error instanceof Error ? error.name : "unknown");
-    return NextResponse.json({ id, status: "DRAFT", error: "The message could not be delivered. It remains a draft and can be retried." }, { status: 502 });
+    const attachmentError = error instanceof EmailLetterAttachmentError;
+    return NextResponse.json({ id, status: "DRAFT", error: attachmentError ? error.message : "The message could not be delivered. It remains a draft and can be retried." }, { status: attachmentError ? error.status : 502 });
   }
 }

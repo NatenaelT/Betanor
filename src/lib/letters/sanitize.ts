@@ -1,5 +1,5 @@
-const ALLOWED_TAGS = new Set(["p", "br", "strong", "b", "em", "i", "u", "ul", "ol", "li", "a", "table", "thead", "tbody", "tr", "th", "td", "h1", "h2", "h3", "blockquote", "div", "span", "font"]);
-const ALLOWED_ATTRIBUTES = new Set(["href", "target", "rel", "colspan", "rowspan", "style", "color"]);
+const ALLOWED_TAGS = new Set(["p", "br", "hr", "strong", "b", "em", "i", "u", "s", "strike", "del", "sub", "sup", "ul", "ol", "li", "a", "table", "thead", "tbody", "tr", "th", "td", "h1", "h2", "h3", "blockquote", "div", "span", "font", "pre"]);
+const ALLOWED_ATTRIBUTES = new Set(["href", "target", "rel", "colspan", "rowspan", "style", "color", "face", "size", "align", "start", "type"]);
 
 function safeColor(value: string) {
   const color = value.trim().toLowerCase();
@@ -12,6 +12,7 @@ function safeColor(value: string) {
 
 function safeInlineStyle(value: string) {
   const declarations: string[] = [];
+  const safeFonts = new Set(["arial", "calibri", "cambria", "georgia", "tahoma", "times new roman", "trebuchet ms", "verdana"]);
   for (const part of value.split(";")) {
     const separator = part.indexOf(":");
     if (separator < 1) continue;
@@ -27,6 +28,20 @@ function safeInlineStyle(value: string) {
     } else if (property === "font-style" && /^(italic|normal)$/i.test(raw)) {
       declarations.push(`${property}:${raw.toLowerCase()}`);
     } else if (property === "text-decoration" && /^(underline|line-through|none)$/i.test(raw)) {
+      declarations.push(`${property}:${raw.toLowerCase()}`);
+    } else if (property === "text-decoration" && /^(underline line-through|line-through underline)$/i.test(raw)) {
+      declarations.push(`${property}:${raw.toLowerCase()}`);
+    } else if (property === "font-family" && safeFonts.has(raw.replace(/["']/g, "").split(",")[0].trim().toLowerCase())) {
+      declarations.push(`${property}:${raw.replace(/[^a-zA-Z0-9 ,"'-]/g, "")}`);
+    } else if (property === "font-size" && /^(?:xx-small|x-small|small|medium|large|x-large|xx-large|(?:[6-9]|[1-4]\d)(?:\.\d+)?(?:px|pt|em|rem))$/.test(raw.toLowerCase())) {
+      declarations.push(`${property}:${raw.toLowerCase()}`);
+    } else if (["margin-left", "margin-top", "margin-bottom", "padding-left", "text-indent"].includes(property) && /^(?:0(?:px|pt|em|rem)?|[1-9]\d{0,2}(?:\.\d+)?(?:px|pt|em|rem))$/.test(raw.toLowerCase())) {
+      declarations.push(`${property}:${raw.toLowerCase()}`);
+    } else if (property === "line-height" && /^(?:normal|[1-3](?:\.\d+)?|[6-9]|[1-4]\d(?:\.\d+)?(?:px|pt|em|rem))$/.test(raw.toLowerCase())) {
+      declarations.push(`${property}:${raw.toLowerCase()}`);
+    } else if (property === "list-style-type" && /^(disc|circle|square|decimal|lower-alpha|upper-alpha|lower-roman|upper-roman|none)$/i.test(raw)) {
+      declarations.push(`${property}:${raw.toLowerCase()}`);
+    } else if (property === "vertical-align" && /^(baseline|sub|super)$/i.test(raw)) {
       declarations.push(`${property}:${raw.toLowerCase()}`);
     }
   }
@@ -47,7 +62,7 @@ export function sanitizeLetterHtml(input: unknown) {
   return html.replace(/<\s*([a-z0-9]+)([^>]*)>/gi, (full, rawTag: string, rawAttributes: string) => {
     const tag = rawTag.toLowerCase();
     if (!ALLOWED_TAGS.has(tag)) return "";
-    if (tag === "br") return "<br>";
+    if (tag === "br" || tag === "hr") return `<${tag}>`;
     const attrs: string[] = [];
     const attributePattern = /([a-zA-Z][\w:-]*)\s*=\s*(["'])(.*?)\2/g;
     let match: RegExpExecArray | null;
@@ -60,6 +75,11 @@ export function sanitizeLetterHtml(input: unknown) {
       else if (name === "colspan" || name === "rowspan") attrs.push(`${name}="${Math.max(1, Math.min(20, Number(match[3]) || 1))}"`);
       else if (name === "style") { const style = safeInlineStyle(match[3]); if (style) attrs.push(`style="${style}"`); }
       else if (name === "color" && tag === "font") { const color = safeColor(match[3]); if (color) attrs.push(`color="${color}"`); }
+      else if (name === "face" && tag === "font" && /^(Arial|Calibri|Cambria|Georgia|Tahoma|Times New Roman|Trebuchet MS|Verdana)$/i.test(match[3])) attrs.push(`face="${match[3]}"`);
+      else if (name === "size" && tag === "font" && /^[1-7]$/.test(match[3])) attrs.push(`size="${match[3]}"`);
+      else if (name === "align" && /^(left|right|center|justify)$/i.test(match[3])) attrs.push(`align="${match[3].toLowerCase()}"`);
+      else if (name === "start" && tag === "ol" && /^\d{1,3}$/.test(match[3])) attrs.push(`start="${match[3]}"`);
+      else if (name === "type" && ["ol", "ul"].includes(tag) && /^(1|a|A|i|I|disc|circle|square)$/i.test(match[3])) attrs.push(`type="${match[3]}"`);
     }
     if (tag === "a" && !attrs.some((attribute) => attribute.startsWith("rel="))) attrs.push('rel="noopener noreferrer"');
     return `<${tag}${attrs.length ? ` ${attrs.join(" ")}` : ""}>`;
@@ -68,8 +88,12 @@ export function sanitizeLetterHtml(input: unknown) {
 
 export function letterHtmlToText(input: unknown) {
   return sanitizeLetterHtml(input)
+    .replace(/<ol\b([^>]*)>([\s\S]*?)<\/ol>/gi, (_all, attrs: string, items: string) => {
+      let number = Number(/\bstart="(\d+)"/i.exec(attrs)?.[1] || 1);
+      return items.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_item, content: string) => `${number++}. ${content}\n`);
+    })
+    .replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_all, items: string) => items.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_item, content: string) => `• ${content}\n`))
     .replace(/<\s*(br|\/p|\/div|\/li|\/tr|\/h[1-3])\s*\/?>/gi, "\n")
-    .replace(/<\s*li\s*>/gi, "• ")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
     .replace(/&#39;/g, "'").replace(/&quot;/gi, '"')

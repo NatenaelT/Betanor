@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { normalizeEmailContent } from "@/lib/emails/content";
+import { createLetterPdfAttachments, EmailLetterAttachmentError } from "@/lib/emails/letter-attachments";
 import { deliverPortalEmail, emailAuth, normalizeAddresses } from "@/lib/emails/server";
 
 export const dynamic = "force-dynamic";
@@ -169,6 +170,15 @@ export async function POST(request: Request) {
   if (action === "draft") return NextResponse.json({ id: message.id, status: "DRAFT" }, { status: 201 });
 
   try {
+    const letterAttachments = action === "send"
+      ? await createLetterPdfAttachments({
+        supabase,
+        workspaceId: access.workspaceId,
+        workspace: access.workspace ?? { name: "Betanor" },
+        letterIds: related.filter((item) => item.module === "letters").map((item) => item.recordId),
+        canDownload: access.permissions.has("letters.download"),
+      })
+      : [];
     const sent = await deliverPortalEmail({
       supabase,
       workspaceId: access.workspaceId,
@@ -178,6 +188,7 @@ export async function POST(request: Request) {
       subject,
       body: bodyText,
       bodyHtml,
+      attachments: letterAttachments,
       replyTo: senderEmail,
     });
     if (!sent.configured) {
@@ -199,10 +210,11 @@ export async function POST(request: Request) {
       .eq("id", message.id)
       .eq("status", "DRAFT");
     console.error("Betanor outbound email delivery failed", error instanceof Error ? error.name : "unknown");
+    const attachmentError = error instanceof EmailLetterAttachmentError;
     return NextResponse.json({
       id: message.id,
       status: "DRAFT",
-      error: "The message could not be delivered. It has been kept in the email register.",
-    }, { status: 502 });
+      error: attachmentError ? error.message : "The message could not be delivered. It has been kept in the email register.",
+    }, { status: attachmentError ? error.status : 502 });
   }
 }
