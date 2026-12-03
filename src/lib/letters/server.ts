@@ -26,6 +26,19 @@ export function companyDate(timezone?: string | null) {
 
 export function cleanText(value: unknown, fallback = "") { return typeof value === "string" ? value.trim() : fallback; }
 
+function normalizeLetterPng(value: unknown, label: string) {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > 400_000) throw new Error(`${label} must be a PNG image under 300 KB.`);
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match) throw new Error(`${label} must be a PNG image.`);
+  const bytes = Buffer.from(match[1], "base64");
+  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error(`${label} is not a valid PNG image.`);
+  const width = bytes.readUInt32BE(16); const height = bytes.readUInt32BE(20);
+  if (!width || !height || width > 1800 || height > 1800 || width * height > 2_000_000) throw new Error(`${label} dimensions are too large.`);
+  return `data:image/png;base64,${bytes.toString("base64")}`;
+}
+
 export function normalizeDraft(input: LetterDraftInput) {
   const tags = Array.isArray(input.tags) ? input.tags.map((tag) => cleanText(tag)).filter(Boolean).slice(0, 30) : [];
   return {
@@ -45,6 +58,8 @@ export function normalizeDraft(input: LetterDraftInput) {
     closing: cleanText(input.closing) || "Yours faithfully,",
     signatory: cleanText(input.signatory),
     signatory_title: cleanText(input.signatory_title) || null,
+    signature_image_data_url: normalizeLetterPng(input.signature_image_data_url, "Electronic signature"),
+    stamp_image_data_url: normalizeLetterPng(input.stamp_image_data_url, "Official stamp"),
     internal_notes: cleanText(input.internal_notes) || null,
     tags,
     customer_id: cleanText(input.customer_id) || null,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { audit, createVersion, getLetter, hasAnyPermission, letterAuth, normalizeDraft } from "@/lib/letters/server";
+import { letterContentHash } from "@/lib/letters/pdf";
 import { LETTER_COLUMNS } from "@/lib/letters/types";
 import type { LetterRecord } from "@/lib/letters/types";
 
@@ -30,14 +31,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (fetchError) return error(fetchError.message); if (!letter) return error("Letter not found.", 404); if (letter.status === "SUBMITTED") return error("Submitted letters are immutable and cannot be edited.", 409);
   const canEdit = access.permissions.has("letters.edit_all") || (access.permissions.has("letters.edit_own") && letter.prepared_by === access.userId);
   if (!canEdit) return error("You do not have permission to edit this letter.", 403);
-  const draft = normalizeDraft(await request.json().catch(() => ({})));
+  let draft: ReturnType<typeof normalizeDraft>;
+  try { draft = normalizeDraft(await request.json().catch(() => ({}))); } catch (caught) { return error(caught instanceof Error ? caught.message : "Check the signature and stamp image.", 422); }
   if (draft.recipient_organization.length < 2 || draft.subject.length < 2 || draft.signatory.length < 2 || draft.body_html.replace(/<[^>]+>/g, "").trim().length < 2) return error("Organization, subject, body, and signatory are required.", 422);
   const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(draft.letter_date || "") ? draft.letter_date as string : letter.letter_date;
   const letterDate = access.permissions.has("letters.edit_all") ? requestedDate : letter.letter_date;
-  const { data: updated, error: updateError } = await supabase.from("letters").update({ ...draft, letter_date: letterDate }).eq("id", id).eq("workspace_id", access.workspaceId).neq("status", "SUBMITTED").select(LETTER_COLUMNS).maybeSingle();
+  const signature = draft.signature_image_data_url === undefined ? letter.signature_image_data_url : draft.signature_image_data_url;
+  const stamp = draft.stamp_image_data_url === undefined ? letter.stamp_image_data_url : draft.stamp_image_data_url;
+  const contentBefore = letterContentHash({ ...letter, signature_image_data_url: null, stamp_image_data_url: null, signed_by: null, signed_at: null });
+  const contentAfter = letterContentHash({ ...letter, ...draft, letter_date: letterDate, signature_image_data_url: null, stamp_image_data_url: null, signed_by: null, signed_at: null });
+  const visibleContentChanged = contentBefore !== contentAfter;
+  const signatureUnchanged = signature === letter.signature_image_data_url;
+  const signatureCleared = Boolean(letter.signature_image_data_url && signatureUnchanged && (visibleContentChanged || stamp !== letter.stamp_image_data_url));
+  const finalSignature = signatureCleared ? null : signature;
+  const signedAt = finalSignature && finalSignature !== letter.signature_image_data_url ? new Date().toISOString() : finalSignature ? letter.signed_at : null;
+  const signedBy = signedAt ? (finalSignature !== letter.signature_image_data_url ? access.userId : letter.signed_by) : null;
+  const { data: updated, error: updateError } = await supabase.from("letters").update({ ...draft, signature_image_data_url: finalSignature, stamp_image_data_url: stamp, signed_by: signedBy, signed_at: signedAt, letter_date: letterDate }).eq("id", id).eq("workspace_id", access.workspaceId).neq("status", "SUBMITTED").select(LETTER_COLUMNS).maybeSingle();
   if (updateError) return error(updateError.message, updateError.code === "55000" ? 409 : 400); if (!updated) return error("The letter could not be updated.", 409);
-  await createVersion(supabase, updated as unknown as LetterRecord, "EDITED", access.userId); await audit(supabase, access.workspaceId, id, "letter.edited", { status: (updated as unknown as LetterRecord).status });
-  return NextResponse.json({ letter: updated });
+  await createVersion(supabase, updated as unknown as LetterRecord, "EDITED", access.userId); await audit(supabase, access.workspaceId, id, "letter.edited", { status: (updated as unknown as LetterRecord).status, electronic_signature_cleared: signatureCleared });
+  if (signedAt && signedAt !== letter.signed_at) await audit(supabase, access.workspaceId, id, "letter.signature_applied", { signed_at: signedAt, stamp_attached: Boolean(stamp) });
+  return NextResponse.json({ letter: updated, signatureCleared, message: signatureCleared ? "Changes saved. The old electronic signature was cleared; draw it again before publishing." : undefined });
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {

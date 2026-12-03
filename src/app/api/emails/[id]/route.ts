@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { normalizeEmailContent } from "@/lib/emails/content";
 import { deliverPortalEmail, emailAuth, normalizeAddresses } from "@/lib/emails/server";
 import { verifyEmailRelatedRecord } from "@/lib/emails/related";
 
@@ -41,7 +42,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: error instanceof Error ? error.message : "Check the email addresses." }, { status: 422 });
   }
   const subject = typeof body.subject === "string" ? body.subject.trim().slice(0, 250) : "";
-  const bodyText = typeof body.body === "string" ? body.body.trim().slice(0, 50_000) : "";
+  if (typeof body.bodyHtml === "string" && body.bodyHtml.length > 200_000) return NextResponse.json({ error: "The message is too long. Keep it under 50,000 characters." }, { status: 422 });
+  const { html: bodyHtml, text: bodyText } = normalizeEmailContent(body.body, body.bodyHtml);
+  if (bodyText.length > 50_000) return NextResponse.json({ error: "The message is too long. Keep it under 50,000 characters." }, { status: 422 });
   if (!toAddresses.length || !subject || !bodyText) return NextResponse.json({ error: "Add a recipient, subject, and message." }, { status: 422 });
 
   const related = Array.isArray(body.related) ? body.related.slice(0, 10) : [];
@@ -58,14 +61,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .eq("workspace_id", access.workspaceId).eq("is_active", true).in("email_address", [...toAddresses, ...ccAddresses]);
   const participantIds = [...new Set([access.userId, ...(profiles ?? []).map((profile) => profile.id)])];
 
-  const escapedBody = bodyText.split(/\r?\n/).map((line: string) => line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")).join("<br/>");
   const { error: updateError } = await supabase.from("email_messages").update({
     to_addresses: toAddresses,
     cc_addresses: ccAddresses,
     participant_profile_ids: participantIds,
     subject,
     body_text: bodyText,
-    body_html: `<p>${escapedBody}</p>`,
+    body_html: bodyHtml,
     parent_message_id: typeof body.parentMessageId === "string" ? body.parentMessageId : null,
     updated_at: new Date().toISOString(),
   }).eq("id", id).eq("status", "DRAFT");
@@ -95,6 +97,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       cc: ccAddresses,
       subject,
       body: bodyText,
+      bodyHtml,
       replyTo: existing.sender_email,
     });
     if (!sent.configured) return NextResponse.json({ id, status: "DRAFT", error: "The message is saved as a draft, but SMTP delivery is not configured for the portal yet." }, { status: 503 });

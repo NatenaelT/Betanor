@@ -2,9 +2,12 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { LetterEditor } from "@/components/letters/letter-editor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FieldLabel, Input } from "@/components/ui/input";
+import { emailTextToHtml } from "@/lib/emails/content";
+import { letterHtmlToText } from "@/lib/letters/sanitize";
 
 const modules = [
   ["letters", "Letters"],
@@ -27,6 +30,7 @@ export function EmailComposeForm({
   initialCc = "",
   initialSubject = "",
   initialBody = "",
+  initialBodyHtml = "",
   initialLink,
   initialLinks,
   initialMessageId,
@@ -37,6 +41,7 @@ export function EmailComposeForm({
   initialCc?: string;
   initialSubject?: string;
   initialBody?: string;
+  initialBodyHtml?: string;
   initialLink?: EmailLink;
   initialLinks?: EmailLink[];
   initialMessageId?: string;
@@ -53,7 +58,8 @@ export function EmailComposeForm({
   const [feedback, setFeedback] = useState("");
   const [savedDraftId, setSavedDraftId] = useState("");
   const [subject, setSubject] = useState(initialSubject);
-  const [body, setBody] = useState(initialBody);
+  const [bodyHtml, setBodyHtml] = useState(initialBodyHtml || emailTextToHtml(initialBody));
+  const body = letterHtmlToText(bodyHtml);
 
   async function findRecords() {
     setWorking(true);
@@ -79,6 +85,14 @@ export function EmailComposeForm({
   }
 
   async function save(formElement: HTMLFormElement, action: "draft" | "send") {
+    if (!body.trim()) {
+      setFeedback("Write a message before saving or sending.");
+      return;
+    }
+    if (body.length > 50_000 || bodyHtml.length > 200_000) {
+      setFeedback("The message is too long. Keep it under 50,000 characters.");
+      return;
+    }
     setWorking(true);
     setFeedback("");
     setSavedDraftId("");
@@ -90,7 +104,8 @@ export function EmailComposeForm({
         to: form.get("to"),
         cc: form.get("cc"),
         subject: form.get("subject"),
-        body: form.get("body"),
+        body,
+        bodyHtml,
         related: links,
         parentMessageId,
         action,
@@ -116,7 +131,7 @@ export function EmailComposeForm({
       <div><FieldLabel required htmlFor="email-to">To</FieldLabel><Input id="email-to" name="to" type="text" required defaultValue={initialTo} placeholder="name@example.com; another@example.com" autoComplete="off" /><p className="mt-1 text-xs text-[var(--betanor-muted)]">Separate addresses with commas or semicolons.</p></div>
       <div><FieldLabel htmlFor="email-cc">CC</FieldLabel><Input id="email-cc" name="cc" type="text" defaultValue={initialCc} placeholder="Optional copy recipients" autoComplete="off" /></div>
       <div><FieldLabel required htmlFor="email-subject">Subject</FieldLabel><Input id="email-subject" name="subject" required maxLength={250} value={subject} onChange={(event) => setSubject(event.target.value)} /></div>
-      <div><FieldLabel required htmlFor="email-body">Message</FieldLabel><textarea id="email-body" name="body" required rows={12} maxLength={50000} value={body} onChange={(event) => setBody(event.target.value)} className="w-full resize-y rounded-lg border border-[var(--betanor-field-border)] bg-[var(--betanor-field-background)] px-3 py-2 text-sm text-[var(--betanor-field-text)]" placeholder="Write your message…" /></div>
+      <div><FieldLabel required htmlFor="email-body">Message</FieldLabel><input type="hidden" name="body" value={body} /><LetterEditor id="email-body" value={bodyHtml} onChange={setBodyHtml}/><p className="mt-2 text-xs text-[var(--betanor-muted)]">Use the toolbar for bullets, numbered lists, text colors, highlights, and links.</p></div>
     </Card>
 
     <Card className="p-5 sm:p-6">

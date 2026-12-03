@@ -33,6 +33,10 @@ export type LetterRecord = {
   closing: string;
   signatory: string;
   signatory_title: string | null;
+  signature_image_data_url: string | null;
+  stamp_image_data_url: string | null;
+  signed_by: string | null;
+  signed_at: string | null;
   internal_notes: string | null;
   tags: string[];
   customer_id: string | null;
@@ -62,7 +66,8 @@ export const LETTER_COLUMNS = [
   "department_id", "prepared_by", "approved_by", "recipient_name",
   "recipient_title", "recipient_organization", "recipient_address",
   "recipient_email", "cc", "subject", "salutation", "body_html", "closing",
-  "signatory", "signatory_title", "internal_notes", "tags", "customer_id",
+  "signatory", "signatory_title", "signature_image_data_url", "stamp_image_data_url",
+  "signed_by", "signed_at", "internal_notes", "tags", "customer_id",
   "employee_id", "tender_id", "project_id", "contract_id", "quotation_id",
   "rfq_id", "source_letter_id", "related_type", "status", "published_at",
   "published_by", "submitted_at", "submitted_by", "final_pdf_path",
@@ -86,6 +91,8 @@ export type LetterDraftInput = {
   closing?: string;
   signatory?: string;
   signatory_title?: string | null;
+  signature_image_data_url?: string | null;
+  stamp_image_data_url?: string | null;
   internal_notes?: string | null;
   tags?: string[];
   customer_id?: string | null;

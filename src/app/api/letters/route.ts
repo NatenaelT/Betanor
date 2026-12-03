@@ -36,15 +36,19 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { supabase, access } = await letterAuth();
   if (!access.workspaceId || !access.userId || !access.permissions.has("letters.create")) return jsonError("You do not have permission to create letters.", 403);
-  const body = await request.json().catch(() => ({})); const draft = normalizeDraft(body);
+  const body = await request.json().catch(() => ({}));
+  let draft: ReturnType<typeof normalizeDraft>;
+  try { draft = normalizeDraft(body); } catch (caught) { return jsonError(caught instanceof Error ? caught.message : "Check the signature and stamp image.", 422); }
   if (draft.recipient_organization.length < 2 || draft.subject.length < 2 || draft.signatory.length < 2) return jsonError("Organization, subject, and signatory are required.", 422);
   if (draft.body_html.replace(/<[^>]+>/g, "").trim().length < 2) return jsonError("A letter body is required.", 422);
   const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(draft.letter_date || "") ? draft.letter_date as string : companyDate(access.workspace?.timezone);
   const letterDate = access.permissions.has("letters.edit_all") ? requestedDate : companyDate(access.workspace?.timezone);
   const { reference, error: referenceError } = await allocateReference(supabase, access.workspaceId, letterDate, draft.department_id);
   if (referenceError || !reference) return jsonError(referenceError?.message || "Could not allocate a unique letter reference.", 409);
-  const { data: letter, error } = await supabase.from("letters").insert({ ...draft, letter_date: letterDate, reference_number: reference, workspace_id: access.workspaceId, prepared_by: access.userId, status: "DRAFT" }).select(LETTER_COLUMNS).single();
+  const signedAt = draft.signature_image_data_url ? new Date().toISOString() : null;
+  const { data: letter, error } = await supabase.from("letters").insert({ ...draft, signature_image_data_url: draft.signature_image_data_url ?? null, stamp_image_data_url: draft.stamp_image_data_url ?? null, signed_by: signedAt ? access.userId : null, signed_at: signedAt, letter_date: letterDate, reference_number: reference, workspace_id: access.workspaceId, prepared_by: access.userId, status: "DRAFT" }).select(LETTER_COLUMNS).single();
   if (error || !letter) return jsonError(error?.message || "Could not save the letter draft.");
   await createVersion(supabase, letter as unknown as LetterRecord, "CREATED", access.userId); await audit(supabase, access.workspaceId, (letter as unknown as LetterRecord).id, "letter.created", { reference_number: reference });
+  if (signedAt) await audit(supabase, access.workspaceId, (letter as unknown as LetterRecord).id, "letter.signature_applied", { signed_at: signedAt, stamp_attached: Boolean(draft.stamp_image_data_url) });
   return NextResponse.json({ letter }, { status: 201 });
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { normalizeEmailContent } from "@/lib/emails/content";
 import { deliverPortalEmail, emailAuth, normalizeAddresses } from "@/lib/emails/server";
 
 export const dynamic = "force-dynamic";
@@ -103,7 +104,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Check the email addresses." }, { status: 422 });
   }
   const subject = typeof body.subject === "string" ? body.subject.trim().slice(0, 250) : "";
-  const bodyText = typeof body.body === "string" ? body.body.trim().slice(0, 50_000) : "";
+  if (typeof body.bodyHtml === "string" && body.bodyHtml.length > 200_000) return NextResponse.json({ error: "The message is too long. Keep it under 50,000 characters." }, { status: 422 });
+  const { html: bodyHtml, text: bodyText } = normalizeEmailContent(body.body, body.bodyHtml);
+  if (bodyText.length > 50_000) return NextResponse.json({ error: "The message is too long. Keep it under 50,000 characters." }, { status: 422 });
   if (!toAddresses.length || !subject || !bodyText) {
     return NextResponse.json({ error: "Add at least one recipient, a subject, and a message." }, { status: 422 });
   }
@@ -145,7 +148,7 @@ export async function POST(request: Request) {
     participant_profile_ids: participants,
     subject,
     body_text: bodyText,
-    body_html: `<p>${bodyText.split(/\r?\n/).map((line: string) => line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")).join("<br/>")}</p>`,
+    body_html: bodyHtml,
     status: "DRAFT",
     mail_folder: "DRAFTS",
     parent_message_id: parentMessageId,
@@ -174,6 +177,7 @@ export async function POST(request: Request) {
       cc: ccAddresses,
       subject,
       body: bodyText,
+      bodyHtml,
       replyTo: senderEmail,
     });
     if (!sent.configured) {

@@ -1,4 +1,5 @@
 import { createSmtpTransport, getMailboxPassword, mailboxSettings, safeMessageHtml } from "@/lib/emails/mailbox";
+import { sanitizeLetterHtml } from "@/lib/letters/sanitize";
 import { createClient } from "@/lib/supabase/server";
 import { resolveWorkspace } from "@/lib/workspace-context";
 
@@ -20,6 +21,7 @@ export async function deliverPortalEmail(input: {
   cc: string[];
   subject: string;
   body: string;
+  bodyHtml?: string;
   replyTo: string;
 }) {
   const { data: authData } = await input.supabase.auth.getUser();
@@ -35,9 +37,11 @@ export async function deliverPortalEmail(input: {
   const settings = await mailboxSettings(input.supabase, input.workspaceId);
   const transporter = createSmtpTransport(settings, mailbox.email_address, password);
   const signature = typeof mailbox.signature_text === "string" ? mailbox.signature_text.trim() : "";
-  const body = signature && !input.body.trimEnd().endsWith(signature)
+  const appendSignature = Boolean(signature && !input.body.trimEnd().endsWith(signature));
+  const body = appendSignature
     ? `${input.body.trimEnd()}\n\n${signature}`
     : input.body;
+  const html = input.bodyHtml?.trim() ? sanitizeLetterHtml(input.bodyHtml) : safeMessageHtml(input.body);
   try {
     const result = await transporter.sendMail({
       from: { name: mailbox.email_address, address: mailbox.email_address },
@@ -46,7 +50,7 @@ export async function deliverPortalEmail(input: {
       replyTo: mailbox.email_address,
       subject: input.subject,
       text: body,
-      html: safeMessageHtml(body),
+      html: appendSignature ? `${html}<br/><br/>${safeMessageHtml(signature)}` : html,
     });
     return { configured: true as const, messageId: result.messageId };
   } finally {
