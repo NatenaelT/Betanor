@@ -3,14 +3,45 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 
-import { letterHtmlToText } from "@/lib/letters/sanitize";
+import { LETTER_BOTTOM_MARGIN_PT, LETTER_PAGE_HEIGHT_PT, LETTER_PAGE_WIDTH_PT, LETTER_PARAGRAPH_GAP_PT, LETTER_SIDE_MARGIN_PT, LETTER_TOP_MARGIN_PT } from "@/lib/letters/layout";
+import { letterBodyParagraphs } from "@/lib/letters/sanitize";
 import type { LetterRecord } from "@/lib/letters/types";
 
 type PdfWorkspace = { name: string; legal_name?: string | null; registered_address?: string | null; tin?: string | null; vat_registration_number?: string | null; timezone?: string | null };
 type PngRgb = { width: number; height: number; data: Buffer; alpha: Buffer | null };
 
+// Standard Helvetica glyph widths in thousandths of an em, from space through tilde.
+const regularWidths = [
+  278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,
+  1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,
+  333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,
+  556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,
+];
+const boldWidths = [
+  278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,
+  975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,
+  333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,
+  611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,
+];
+
+function printableText(value: string) {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "")
+    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-")
+    .replace(/[^\x20-\x7E•]/gu, "?");
+}
+
 function pdfText(value: string) {
-  return value.normalize("NFKD").replace(/[^\x20-\x7E]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  return value.replace(/[\\()]/g, "\\$&").replace(/•/g, "\\225");
+}
+
+function textWidth(value: string, size: number, bold?: boolean) {
+  const widths = bold ? boldWidths : regularWidths;
+  return Array.from(value, (character) => character === "•" ? 350 : widths[character.charCodeAt(0) - 32])
+    .reduce((total, width) => total + width, 0) * size / 1000;
 }
 
 function pngRgb(raw: Uint8Array): PngRgb | null {
@@ -67,7 +98,7 @@ function fitImage(name: string, image: PngRgb, width: number, height: number, x:
   const scale = Math.min(width / image.width, height / image.height);
   const fittedWidth = image.width * scale;
   const fittedHeight = image.height * scale;
-  return `q ${fittedWidth} 0 0 ${fittedHeight} ${x + (width - fittedWidth) / 2} ${y + (height - fittedHeight) / 2} cm /${name} Do Q\n`;
+  return `q ${fittedWidth.toFixed(4)} 0 0 ${fittedHeight.toFixed(4)} ${(x + (width - fittedWidth) / 2).toFixed(4)} ${(y + (height - fittedHeight) / 2).toFixed(4)} cm /${name} Do Q\n`;
 }
 
 function displayDate(value: string) {
@@ -75,10 +106,27 @@ function displayDate(value: string) {
   return match ? `${Number(match[2])}/${Number(match[3])}/${match[1].slice(-2)}` : value;
 }
 
-function wrap(value: string, max = 92) {
-  const words = value.split(/\s+/).filter(Boolean); const lines: string[] = []; let current = "";
-  for (const word of words) { if ((current + (current ? " " : "") + word).length > max && current) { lines.push(current); current = word; } else current += `${current ? " " : ""}${word}`; }
-  if (current) lines.push(current); return lines;
+function wrap(value: string, size: number, maxWidth: number, bold?: boolean) {
+  const lines: string[] = [];
+  let current = "";
+  for (const raw of value.trim().split(/\s+/)) {
+    const word = printableText(raw);
+    const next = current ? `${current} ${word}` : word;
+    if (textWidth(next, size, bold) <= maxWidth) {
+      current = next;
+      continue;
+    }
+    if (current) lines.push(current);
+    current = "";
+    for (const character of word) {
+      if (textWidth(current + character, size, bold) > maxWidth) {
+        lines.push(current);
+        current = "";
+      }
+      current += character;
+    }
+  }
+  return [...lines, current];
 }
 
 function canonicalSnapshot(letter: LetterRecord) {
@@ -92,7 +140,7 @@ function pngFromDataUrl(value: string | null) {
   return match ? Buffer.from(match[1], "base64") : null;
 }
 
-type PdfLine = { text: string; size?: number; bold?: boolean; color?: string; gap?: number; align?: "left" | "right"; signatureBlock?: boolean };
+type PdfLine = { text: string; size?: number; bold?: boolean; color?: string; gap?: number; align?: "left" | "right"; signatureBlock?: boolean; closing?: boolean; paragraph?: string[] };
 
 function signedDate(value: string) {
   try { return new Intl.DateTimeFormat("en-ET", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Addis_Ababa" }).format(new Date(value)); } catch { return value; }
@@ -109,9 +157,12 @@ function letterLines(letter: LetterRecord): PdfLine[] {
   lines.push({ text: `Subject: ${letter.subject}`, size: 10, bold: true, color: "0.047 0.149 0.31" });
   lines.push({ text: "", gap: 14 });
   lines.push({ text: letter.salutation, size: 10 });
-  for (const paragraph of letterHtmlToText(letter.body_html).split(/\n+/)) for (const line of wrap(paragraph)) lines.push({ text: line, size: 10 });
+  for (const paragraph of letterBodyParagraphs(letter.body_html)) {
+    lines.push({ text: "", gap: LETTER_PARAGRAPH_GAP_PT });
+    lines.push({ text: "", paragraph, size: 11 });
+  }
   lines.push({ text: "", gap: 12 });
-  lines.push({ text: letter.closing, size: 10 });
+  lines.push({ text: letter.closing, size: 10, closing: true });
   if (letter.signature_image_data_url || letter.stamp_image_data_url) lines.push({ text: "", gap: 8 }, { text: "", signatureBlock: true });
   else lines.push({ text: "", gap: 24 });
   lines.push({ text: letter.signatory, size: 10, bold: true });
@@ -124,18 +175,25 @@ function letterLines(letter: LetterRecord): PdfLine[] {
 export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace) {
   void workspace;
   const header = letterheadAsset("header.png"); const footer = letterheadAsset("footer.png"); const signature = pngRgb(pngFromDataUrl(letter.signature_image_data_url) ?? new Uint8Array()); const stamp = pngRgb(pngFromDataUrl(letter.stamp_image_data_url) ?? new Uint8Array());
-  const objects: string[] = []; const pageStreams: string[] = []; const pageWidth = 595.28; const pageHeight = 841.89; const left = 72; const right = 72; const maxWidth = pageWidth - left - right;
+  const objects: string[] = []; const pageStreams: string[] = [];
+  const pageWidth = LETTER_PAGE_WIDTH_PT;
+  const pageHeight = LETTER_PAGE_HEIGHT_PT;
+  const left = LETTER_SIDE_MARGIN_PT;
+  const maxWidth = pageWidth - 2 * left;
   const headerHeight = pageWidth * header.height / header.width;
   const footerHeight = pageWidth * footer.height / footer.width;
-  const firstY = pageHeight - headerHeight - 24;
-  const bottomY = footerHeight + 34;
+  const firstY = pageHeight - LETTER_TOP_MARGIN_PT - 13;
+  const bottomY = LETTER_BOTTOM_MARGIN_PT + 4;
   const signatureWidth = 144;
   const signatureHeight = 36;
   const stampSize = 90;
   const marksHeight = stamp ? stampSize : signatureHeight;
+  const textGap = 20;
+  const signatoryDetailsHeight = 17 + (letter.signatory_title ? 16 : 0) + (letter.signed_at ? 15 : 0);
   const lines = letterLines(letter);
   const addObject = (content: string) => { objects.push(content); return objects.length; };
-  const font1 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"); const font2 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
+  const font1 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const font2 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
   function imageObject(image: PngRgb | null) {
     if (!image) return 0;
     const settings = `/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /BitsPerComponent 8 /Filter /FlateDecode`;
@@ -156,9 +214,7 @@ export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace)
   for (const line of lines) {
     if (line.signatureBlock) {
       if (!signature && !stamp) continue;
-      const textGap = 20;
-      const signatoryDetailsHeight = (letter.signatory_title ? 16 : 0) + (letter.signed_at ? 15 : 0);
-      if (y < bottomY + marksHeight + textGap + signatoryDetailsHeight + 17) finishPage();
+      if (y < bottomY + marksHeight + textGap + signatoryDetailsHeight) finishPage();
       const marksY = y - marksHeight;
       if (signature) stream += fitImage("Signature", signature, signatureWidth, signatureHeight, left, marksY + (marksHeight - signatureHeight) / 2);
       if (stamp) stream += fitImage("OfficialStamp", stamp, stampSize, stampSize, left + (signature ? signatureWidth + 24 : 0), marksY);
@@ -166,9 +222,21 @@ export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace)
       continue;
     }
     if (line.gap) { y -= line.gap; continue; }
-    const size = line.size ?? 10; const text = line.text; const lineWidth = Math.min(maxWidth, Math.max(1, text.length * size * 0.48)); const x = line.align === "right" ? pageWidth - right - lineWidth : left;
-    if (y < bottomY) finishPage();
-    stream += `${line.color ?? "0.16 0.2 0.27"} rg BT /${line.bold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfText(text)}) Tj ET\n`; y -= size + 7;
+    const size = line.size ?? 10;
+    const leading = size + 7;
+    const wrapped = (line.paragraph ?? [line.text]).flatMap((text) => wrap(text, size, maxWidth - 1, line.bold));
+    if (line.paragraph && wrapped.length <= 3 && y - (wrapped.length - 1) * leading < bottomY) finishPage();
+    if (line.closing) {
+      const marksSpace = signature || stamp ? 8 + marksHeight + textGap : 24;
+      const blockHeight = wrapped.length * leading + marksSpace + signatoryDetailsHeight;
+      if (y - blockHeight < bottomY && firstY - blockHeight >= bottomY) finishPage();
+    }
+    for (const text of wrapped) {
+      if (y < bottomY) finishPage();
+      const x = line.align === "right" ? pageWidth - left - textWidth(text, size, line.bold) : left;
+      stream += `${line.color ?? "0.16 0.2 0.27"} rg BT /${line.bold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfText(text)}) Tj ET\n`;
+      y -= leading;
+    }
   }
   finishPage();
   const pagesObject = addObject("");

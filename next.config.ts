@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/admin/guides/programmer": ["./docs/PROGRAMMER_GUIDE_DOWNLOAD.md"],
     "/api/letters/**": ["./public/letterhead/*.png"],
+    "/api/letters/*/docx": ["./public/letterhead/betanor-letterhead-v3.docx"],
     "/api/emails": ["./public/letterhead/*.png"],
     "/api/emails/**": ["./public/letterhead/*.png"],
   },

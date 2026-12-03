@@ -87,15 +87,31 @@ export function sanitizeLetterHtml(input: unknown) {
 }
 
 export function letterHtmlToText(input: unknown) {
-  return sanitizeLetterHtml(input)
+  return extractLetterText(sanitizeLetterHtml(input), "\n");
+}
+
+export function letterBodyParagraphs(input: unknown) {
+  const html = sanitizeLetterHtml(input)
+    .replace(/\r?\n/g, " ")
+    .replace(/<(?:p|div|h[1-3]|blockquote|pre)\b[^>]*>/gi, "\n\n");
+  return extractLetterText(html, "\n\n")
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.split("\n").map((line) => line.trim()))
+    .filter((lines) => lines.some(Boolean));
+}
+
+function extractLetterText(html: string, paragraphBreak: string) {
+  return html
     .replace(/<ol\b([^>]*)>([\s\S]*?)<\/ol>/gi, (_all, attrs: string, items: string) => {
       let number = Number(/\bstart="(\d+)"/i.exec(attrs)?.[1] || 1);
       return items.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_item, content: string) => `${number++}. ${content}\n`);
     })
     .replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_all, items: string) => items.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_item, content: string) => `• ${content}\n`))
-    .replace(/<\s*(br|\/p|\/div|\/li|\/tr|\/h[1-3])\s*\/?>/gi, "\n")
+    .replace(/<\s*\/\s*(?:p|div|h[1-3]|blockquote|pre|table)\s*>/gi, paragraphBreak)
+    .replace(/<\s*\/(?:td|th)\s*>\s*(?=<t[dh]\b)/gi, "    ")
+    .replace(/<\s*(br|\/li|\/tr)\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
     .replace(/&#39;/g, "'").replace(/&quot;/gi, '"')
-    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    .replace(/[ \t]+/g, " ").replace(/\n +(?=\n)/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
