@@ -92,7 +92,7 @@ function pngFromDataUrl(value: string | null) {
   return match ? Buffer.from(match[1], "base64") : null;
 }
 
-type PdfLine = { text: string; size?: number; bold?: boolean; color?: string; gap?: number; align?: "left" | "right"; signatureBlock?: boolean; stampOverlay?: boolean };
+type PdfLine = { text: string; size?: number; bold?: boolean; color?: string; gap?: number; align?: "left" | "right"; signatureBlock?: boolean };
 
 function signedDate(value: string) {
   try { return new Intl.DateTimeFormat("en-ET", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Addis_Ababa" }).format(new Date(value)); } catch { return value; }
@@ -114,7 +114,7 @@ function letterLines(letter: LetterRecord): PdfLine[] {
   lines.push({ text: letter.closing, size: 10 });
   if (letter.signature_image_data_url || letter.stamp_image_data_url) lines.push({ text: "", gap: 8 }, { text: "", signatureBlock: true });
   else lines.push({ text: "", gap: 24 });
-  lines.push({ text: letter.signatory, size: 10, bold: true, stampOverlay: true });
+  lines.push({ text: letter.signatory, size: 10, bold: true });
   if (letter.signatory_title) lines.push({ text: letter.signatory_title, size: 9 });
   if (letter.signed_at) lines.push({ text: `Electronically signed ${signedDate(letter.signed_at)}`, size: 8, color: "0.33 0.39 0.48" });
   if (letter.cc) { lines.push({ text: "", gap: 14 }); lines.push({ text: `CC: ${letter.cc}`, size: 8, color: "0.33 0.39 0.48" }); }
@@ -129,7 +129,10 @@ export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace)
   const footerHeight = pageWidth * footer.height / footer.width;
   const firstY = pageHeight - headerHeight - 24;
   const bottomY = footerHeight + 34;
+  const signatureWidth = 144;
+  const signatureHeight = 36;
   const stampSize = 90;
+  const marksHeight = stamp ? stampSize : signatureHeight;
   const lines = letterLines(letter);
   const addObject = (content: string) => { objects.push(content); return objects.length; };
   const font1 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"); const font2 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
@@ -144,29 +147,28 @@ export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace)
     + fitImage("Header", header, pageWidth, headerHeight, 0, pageHeight - headerHeight)
     + fitImage("Footer", footer, pageWidth, footerHeight, 0, 0);
   let stream = pageStart();
-  let stampOverlay = "";
   let y = firstY;
   function finishPage() {
-    pageStreams.push(stream + stampOverlay + "Q");
+    pageStreams.push(stream + "Q");
     stream = pageStart();
-    stampOverlay = "";
     y = firstY;
   }
   for (const line of lines) {
     if (line.signatureBlock) {
-      const signatureHeight = signature ? 48 : stampSize / 2 + 8;
-      if (y < bottomY + signatureHeight + stampSize / 2) finishPage();
-      if (signature) stream += fitImage("Signature", signature, 144, 36, left, y - 36);
-      y -= signatureHeight;
+      if (!signature && !stamp) continue;
+      const textGap = 20;
+      const signatoryDetailsHeight = (letter.signatory_title ? 16 : 0) + (letter.signed_at ? 15 : 0);
+      if (y < bottomY + marksHeight + textGap + signatoryDetailsHeight + 17) finishPage();
+      const marksY = y - marksHeight;
+      if (signature) stream += fitImage("Signature", signature, signatureWidth, signatureHeight, left, marksY + (marksHeight - signatureHeight) / 2);
+      if (stamp) stream += fitImage("OfficialStamp", stamp, stampSize, stampSize, left + (signature ? signatureWidth + 24 : 0), marksY);
+      y = marksY - textGap;
       continue;
     }
     if (line.gap) { y -= line.gap; continue; }
     const size = line.size ?? 10; const text = line.text; const lineWidth = Math.min(maxWidth, Math.max(1, text.length * size * 0.48)); const x = line.align === "right" ? pageWidth - right - lineWidth : left;
     if (y < bottomY) finishPage();
     stream += `${line.color ?? "0.16 0.2 0.27"} rg BT /${line.bold ? "F2" : "F1"} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfText(text)}) Tj ET\n`; y -= size + 7;
-    if (stamp && line.stampOverlay) {
-      stampOverlay = fitImage("OfficialStamp", stamp, stampSize, stampSize, left + 12, y + 17 - stampSize / 2);
-    }
   }
   finishPage();
   const pagesObject = addObject("");
