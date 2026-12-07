@@ -26,8 +26,9 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 | Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Workflow/RBAC behavior still needs staging verification. |
 | Invoice receipts | Deployed; role-based workflow verification pending | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. |
 | Tenders | In progress | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. This increment adds whole-register server search/status filtering, accurate workspace totals, validation, and guarantee update/cancel controls. External discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
+| Support / RTSL | Partially implemented | Ticket intake, assignment/status workflows, customer portal, activity, and RLS are present. Register search, validated status filters, filter-preserving pagination, and permission-aligned module navigation are now implemented. CRUD management for contracts, assets, schedules, and lifecycle records still needs an entity-level audit. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, chats, mailbox, and correspondence routes exist. The full requested channel/call/email automation scope is not evidenced as complete. |
-| Letters, email, and print | Deployed; visual workflow verification pending | The rich editor and A4/PDF flows exist. Plain-text conversion now keeps nested decimal, alphabetic, Roman, and bullet markers. Rich formatting through edit, save, preview, and send still needs visual verification. |
+| Letters, email, and print | Deployed; Unicode PDF fix included in this increment | The rich editor, A4/PDF flows, email PDF attachments, and signature/stamp metadata exist. Plain-text conversion retains nested numbering and bullets. The PDF now embeds Noto Sans Ethiopic and retains Amharic Unicode. A sample rendered correctly on A4; editor save/send and signed/stamped output still need full workflow review. |
 | Cross-module CRUD audit | In progress | The application has 61 workspace route paths. Invoice listing already uses search/status filtering, pagination, and record dialogs. A complete entity-by-entity CRUD/RBAC/RLS/mobile audit remains to be recorded. |
 
 ## Completed in this increment
@@ -72,10 +73,9 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 
 ## Next safe work
 
-1. Release and verify the tender-register and guarantee-management increment without creating production tender or guarantee records.
-2. Continue the remaining module CRUD/RBAC/RLS/responsiveness audit, then inspect communications.
-3. Verify rich email/letter formatting visually through edit, save, preview, and send; inspect generated A4 PDF and Word output, including nested lists. Check the electronic signature/stamp trail.
-4. Keep chart-of-account structure, opening balances, historical mappings, and accounting-report definitions configurable until finance policy is confirmed. No historical financial rows were changed.
+1. Continue the entity-level CRUD/RBAC/RLS/responsiveness audit across support, CRM, projects, contracts, and communications.
+2. Verify the rich editor through edit, save, preview, and email send; inspect A4 Word output and signed/stamped PDFs with real, authorized records.
+3. Keep opening balances, historical mappings, and statutory report definitions unposted until Betanor finance approves its accounting policy. No historical financial rows were changed.
 
 ## Finance workflow increment (2026-12-07)
 
@@ -113,7 +113,8 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - CPO and bank guarantee records now expose create and update forms for their recorded fields, with status-aware badges and Ethiopian birr defaults. Draft cancellation is confirmed and retains the row as `CANCELLED`; issued or active records cannot be deleted through that action.
 - Guarantee API mutations require an active signed-in user with `tender.manage_guarantees`, validate fields, scope the tender to the active workspace, reject submitted tenders, and restrict cancellation to requested or in-preparation records.
 - No tender or guarantee records were created or changed during implementation. No database schema or permission changes were needed.
-- TypeScript and lint pass; lint reports only the seven existing `<img>` optimization warnings. `git diff --check` passes. Deployment to production is pending this increment's push.
+- TypeScript and lint pass; lint reports only the seven existing `<img>` optimization warnings. `git diff --check` passes.
+- Commit `0985d0d36ea2c99ca3b78364a5750f9136b23ca0` is live on Vercel deployment `dpl_4iyVA84zNQ72izcMrKukyzb9rPHN`, state `READY`, with the `betanor.et` production alias. The signed-in live site showed the new full-register filter controls and counts; searching for `FHI360` returned 1 of 1 matching tenders, and an existing draft detail page showed the guarantee controls. No production tender or guarantee record was modified.
 
 ### Tender files in this increment
 
@@ -124,3 +125,26 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - `src/components/tenders/tender-management-panel.tsx`
 - `src/components/tenders/tender-detail-panel.tsx`
 - `src/components/tenders/tender-guarantees-section.tsx`
+
+## Support register, chat safeguards, and Ethiopic PDFs (2026-12-07)
+
+- Added server-side search to applicable support lists and status filters for tickets, contracts, remote sessions, assets, lifecycle records, SLAs, and reports. Search terms are normalized before they reach PostgREST filters; UUID-only relations use exact UUID matching.
+- Pagination retains the active search and status filter. Lists continue to load a maximum of 50 rows at a time and rely on existing RLS for ticket, event, session, task, and document visibility.
+- Support dashboard links now follow the user's specific support permissions; a create-only role sees a ticket creation path instead of unrelated management modules.
+- Chat status changes now require an active staff account in addition to chat.manage; search excludes PostgREST filter syntax and wildcard characters.
+- The custom letter PDF renderer now embeds Noto Sans Ethiopic with Unicode character mapping. A rendered Amharic letter displayed its text and ordered-list numbering correctly; its PDF page media box is 595.28 × 841.89 points (A4).
+- Added the SIL Open Font License text beside the bundled Noto Sans Ethiopic font. The upstream metadata identifies the font as supporting Amharic and licensing it under OFL; the license permits embedding and redistribution when bundled with its notice.
+- No Supabase migration or production business-record change was needed.
+- pnpm exec tsc --noEmit passes; pnpm lint has no errors and reports the same seven existing img optimization warnings. git diff --check passes.
+- Release state: awaiting this increment's push and Vercel production build.
+
+### Files changed in this increment
+
+- src/app/workspace/support/[section]/page.tsx
+- src/app/workspace/support/page.tsx
+- src/app/workspace/chats/page.tsx
+- src/lib/letters/pdf.ts
+- public/fonts/NotoSansEthiopic.ttf
+- public/fonts/OFL-NotoSansEthiopic.txt
+- BETANOR_MASTER_SPECIFICATION.md
+- docs/UPGRADE_PROGRESS.md

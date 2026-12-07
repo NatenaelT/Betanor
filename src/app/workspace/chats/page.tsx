@@ -23,7 +23,7 @@ async function updateConversationStatus(data: FormData) {
   if (!id || !["waiting", "open", "resolved", "closed"].includes(status)) return;
   const supabase = await createClient();
   const access = await resolveWorkspace(supabase);
-  if (!access.workspaceId || !access.permissions.has("chat.manage")) return;
+  if (!access.isActive || !access.hasStaffRole || !access.workspaceId || !access.permissions.has("chat.manage")) return;
   await supabase.from("chat_conversations").update({ status, updated_at: new Date().toISOString() }).eq("id", id).eq("workspace_id", access.workspaceId);
   revalidatePath("/workspace/chats");
 }
@@ -53,7 +53,7 @@ export default async function ChatsPage({ searchParams }: { searchParams: Promis
   else if (folder === "archived") listQuery = listQuery.not("archived_at", "is", null).is("deleted_at", null);
   else listQuery = listQuery.is("archived_at", null).is("deleted_at", null);
   if (query) {
-    const safe = query.replace(/[,()%]/g, " ");
+    const safe = query.replace(/[,%()_*"\\]/g, " ").replace(/\s+/g, " ").trim();
     listQuery = listQuery.or(`reference.ilike.%${safe}%,topic.ilike.%${safe}%,guest_name.ilike.%${safe}%,guest_organization.ilike.%${safe}%`);
   }
   const { data: conversations, error } = await listQuery;

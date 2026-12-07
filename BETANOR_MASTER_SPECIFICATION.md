@@ -80,7 +80,7 @@ Calls, new providers, broader Telegram/email automation, AI services, recording,
 
 ## 7. Letters, email, signatures, and print
 
-Improve the current letter and email editor. Rich-text formatting must retain text color, bullets, numbered lists, and common Microsoft Word-style paragraph/list options through edit, save, preview, and send. Generated documents and printable records must use A4 page dimensions and preserve page breaks and layout.
+Improve the current letter and email editor. Rich-text formatting must retain text color, bullets, numbered lists, and common Microsoft Word-style paragraph/list options through edit, save, preview, and send. Generated documents and printable records must use A4 page dimensions and preserve page breaks and layout. Preserve Unicode text, including Amharic/Ethiopic script, in Word and PDF output; embed a suitable licensed font in PDFs when needed.
 
 When an authorized user emails a generated letter, attach the generated PDF and make the message a usable email communication. Support electronic signing and stamping using an approved signature/stamp asset and capture the associated record/audit metadata. Do not describe an image stamp or electronic mark as a legally qualified signature unless its legal validity and signing provider have been approved.
 

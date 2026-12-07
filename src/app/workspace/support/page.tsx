@@ -33,7 +33,17 @@ export default async function SupportDashboard() {
   ]);
   const rows = tickets ?? [];
   const cards = [["Open tickets", rows.filter((x: any) => !["Resolved", "Closed", "Cancelled"].includes(x.status)).length], ["Critical", rows.filter((x: any) => x.priority === "critical").length], ["Tickets with SLA", rows.filter((x: any) => Boolean(x.resolution_due_at) && !["Resolved", "Closed"].includes(x.status)).length], ["Assigned assets", assetCount ?? 0], ["Scheduled support", visitCount ?? 0]];
-  const visibleModules = modules.filter(([, , key]) => access.permissions.has("support.view_all") || access.permissions.has("support.read") || ["tickets", "remote"].includes(key) && access.permissions.has("support.respond") || key === "reports" && access.permissions.has("support.view_reports"));
+  const canReadAssigned = access.permissions.has("support.read") || access.permissions.has("support.respond");
+  const visibleModules = modules.filter(([, , key]) => {
+    if (access.permissions.has("support.view_all")) return true;
+    if (["contracts", "sla"].includes(key)) return access.permissions.has("support.manage_contracts");
+    if (["assets", "lifecycle"].includes(key)) return access.permissions.has("support.manage_assets");
+    if (["onsite", "calendar"].includes(key)) return access.permissions.has("support.manage_schedule") || canReadAssigned;
+    if (key === "reports") return access.permissions.has("support.view_reports");
+    if (key === "tickets") return canReadAssigned || access.permissions.has("support.create");
+    if (key === "remote") return canReadAssigned;
+    return canReadAssigned;
+  });
   return <main className="mx-auto max-w-7xl px-5 py-8 sm:px-6 lg:px-8 lg:py-10"><SupportRealtimeBridge workspaceId={access.workspaceId}/><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-semibold tracking-[.14em] text-[var(--betanor-blue)] uppercase">IT Support / Managed Support</p><h1 className="mt-2 text-3xl font-semibold text-[var(--betanor-navy)]">{employee ? `Welcome, ${employee.first_name}` : "Support operations"}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--betanor-muted)]">{access.permissions.has("support.view_all") ? "Service desk overview across assigned customer engagements." : "A focused view of tickets and actions assigned to you."} RTSL onsite service is scheduled Thursdays, 9:00 AM–12:00 PM (Addis Ababa).</p></div><Link href="/portal/support" className="rounded-lg border border-[var(--betanor-border)] px-4 py-2 text-sm font-semibold text-[var(--betanor-navy)]">Customer support view ↗</Link></div>
   <div className="mt-7 grid gap-3 grid-cols-2 lg:grid-cols-5">{cards.map(([label,value])=><Card key={label} className="p-4"><p className="text-xs text-[var(--betanor-muted)]">{label}</p><p className="mt-2 text-2xl font-semibold text-[var(--betanor-navy)]">{value}</p></Card>)}</div>
   <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{visibleModules.map(([title,description,key])=><Link key={key} href={`/workspace/support/${key}`} className="group"><Card className="h-full p-5 transition hover:border-[var(--betanor-blue)] hover:shadow-md"><p className="font-semibold text-[var(--betanor-navy)] group-hover:text-[var(--betanor-blue)]">{title} →</p><p className="mt-2 text-sm leading-6 text-[var(--betanor-muted)]">{description}</p></Card></Link>)}</div>
