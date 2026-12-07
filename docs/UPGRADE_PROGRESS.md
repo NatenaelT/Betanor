@@ -159,3 +159,20 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - public/fonts/OFL-NotoSansEthiopic.txt
 - BETANOR_MASTER_SPECIFICATION.md
 - docs/UPGRADE_PROGRESS.md
+
+## CRM record management increment (2026-12-07)
+
+- Replaced the CRM's create-only forms and limited latest-record lists with managed registers for customers, contacts, leads, and opportunities.
+- Added permission-checked create/update flows, distinct responsive View and Update dialogs, reversible archive/restore, search, workspace scoping, and paginated registers. Server actions resolve workspace and permissions from the authenticated session rather than trusting browser-supplied workspace IDs.
+- Customer fields include Ethiopian TIN, VAT registration, city, sub-city, and woreda details. Amount input rejects negative, non-finite, and out-of-range values; ETB remains the default currency.
+- Applied the forward-only `crm_record_archive` migration to production Supabase. It adds nullable archive timestamps and partial indexes; the existing CRM RLS policies and audit triggers remain active. No CRM, finance, project, or customer data rows were altered.
+- `pnpm exec tsc --noEmit` passes. `pnpm lint` passes with the same seven existing image optimization warnings. `git diff --check` passes. The production app deployment state will be recorded after its build completes.
+
+### CRM files changed in this increment
+
+- `src/app/workspace/crm/page.tsx`
+- `src/app/workspace/crm/actions.ts`
+- `src/components/crm/crm-record-manager.tsx`
+- `supabase/migrations/20261207123102_crm_record_archive.sql`
+- `docs/DATABASE.md`
+- `BETANOR_MASTER_SPECIFICATION.md`

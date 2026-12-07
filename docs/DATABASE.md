@@ -1,5 +1,9 @@
 # Database Architecture
 
+## CRM record retention and archive (2026-12-07)
+
+Migration `20261207123102_crm_record_archive.sql` adds a nullable `archived_at` timestamp to the canonical `customers`, `customer_contacts`, `leads`, and `opportunities` records. Partial indexes support active-record and workspace/customer register scans. The existing CRM `crm.write` row-level policies continue to authorize edits; these records have no authenticated hard-delete grant. Archive and restore therefore retain historical links, lead activity, audit rows, and commercial references. This migration changes schema and indexes only; it does not alter CRM or customer data.
+
 ## Recruitment and vacancy workflow (2026-10-12)
 
 Migrations `20261012112049_recruitment_vacancy_workflow.sql` and `20261012115932_vacancy_form_field_types_and_templates.sql` extend existing HR entities without duplicating them:

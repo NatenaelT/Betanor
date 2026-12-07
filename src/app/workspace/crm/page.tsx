@@ -1,54 +1,76 @@
-import { revalidatePath } from "next/cache";
-
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { CrmRecordManager, CrmSearch, type CrmContact, type CrmCustomer, type CrmLead, type CrmOpportunity, type CrmKind } from "@/components/crm/crm-record-manager";
 import { createClient } from "@/lib/supabase/server";
+import { resolveWorkspace } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
+const PAGE_SIZE = 10;
+const MAX_PAGE = 5000;
 
-function text(data: FormData, key: string) { return String(data.get(key) ?? "").trim(); }
-
-async function createCustomer(data: FormData) {
-  "use server";
-  const workspaceId = text(data, "workspaceId"); const name = text(data, "name");
-  if (!workspaceId || !name) return;
-  const supabase = await createClient();
-  await supabase.from("customers").insert({ workspace_id: workspaceId, name, legal_name: text(data, "legalName") || null, email: text(data, "email") || null, phone: text(data, "phone") || null, status: "active" });
-  revalidatePath("/workspace/crm");
+function cleanSearch(value: string | undefined) {
+  return (value ?? "").trim().slice(0, 100).replace(/[,%()_*\\]/g, " ").replace(/\s+/g, " ");
 }
 
-async function createLead(data: FormData) {
-  "use server";
-  const workspaceId = text(data, "workspaceId"); const title = text(data, "title");
-  if (!workspaceId || !title) return;
-  const supabase = await createClient();
-  await supabase.from("leads").insert({ workspace_id: workspaceId, customer_id: text(data, "customerId") || null, source: text(data, "source") || "direct", title, description: text(data, "description") || null, status: "submitted", priority: "medium", estimated_value: Number(text(data, "estimatedValue")) || null, currency_code: "ETB" });
-  revalidatePath("/workspace/crm");
+function pageNumber(value: string | undefined) {
+  return Math.min(MAX_PAGE, Math.max(1, Number(value) || 1));
 }
 
-async function createContact(data: FormData) {
-  "use server";
-  const customerId = text(data, "customerId"); const firstName = text(data, "firstName");
-  if (!customerId || !firstName) return;
-  const supabase = await createClient();
-  await supabase.from("customer_contacts").insert({ customer_id: customerId, first_name: firstName, last_name: text(data, "lastName") || "—", title: text(data, "title") || null, email: text(data, "email") || null, phone: text(data, "phone") || null });
-  revalidatePath("/workspace/crm");
+function activeFilter<T extends { is(column: string, value: null): T; not(column: string, operator: "is", value: null): T }>(query: T, showArchived: boolean) {
+  return showArchived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
 }
 
-export default async function CrmPage() {
-  const supabase = await createClient();
-  const [workspaces, customers, leads, opportunities] = await Promise.all([
-    supabase.from("workspaces").select("id, name").order("name"),
-    supabase.from("customers").select("id, name, email, phone, status, created_at").order("created_at", { ascending: false }).limit(12),
-    supabase.from("leads").select("id, title, source, status, priority, estimated_value, customers(name)").order("created_at", { ascending: false }).limit(12),
-    supabase.from("opportunities").select("id, title, stage, expected_value, currency_code, customers(name)").order("created_at", { ascending: false }).limit(12),
+export default async function CrmPage({ searchParams }: { searchParams: Promise<{ q?: string; archived?: string; customerPage?: string; contactPage?: string; leadPage?: string; opportunityPage?: string; error?: string; saved?: string }> }) {
+  const [params, supabase] = await Promise.all([searchParams, createClient()]);
+  const access = await resolveWorkspace(supabase);
+  const canRead = access.isActive && access.hasStaffRole && (access.permissions.has("crm.read") || access.permissions.has("crm.write"));
+  const canWrite = canRead && access.permissions.has("crm.write");
+  const workspaceId = access.workspaceId;
+  const search = cleanSearch(params.q);
+  const showArchived = params.archived === "1";
+  const pages: Record<CrmKind, number> = {
+    customer: pageNumber(params.customerPage), contact: pageNumber(params.contactPage), lead: pageNumber(params.leadPage), opportunity: pageNumber(params.opportunityPage),
+  };
+  const from = (kind: CrmKind) => (pages[kind] - 1) * PAGE_SIZE;
+  const customerQuery = workspaceId && canRead
+    ? activeFilter(supabase.from("customers").select("id,name,legal_name,email,phone,address,city,sub_city,woreda,tin,vat_registration_number,status,archived_at,created_at", { count: "exact" }).eq("workspace_id", workspaceId).order("created_at", { ascending: false }), showArchived)
+    : null;
+  const contactQuery = workspaceId && canRead
+    ? activeFilter(supabase.from("customer_contacts").select("id,customer_id,first_name,last_name,title,email,phone,is_primary,archived_at,created_at,customers!inner(name,workspace_id)", { count: "exact" }).eq("customers.workspace_id", workspaceId).order("created_at", { ascending: false }), showArchived)
+    : null;
+  const leadQuery = workspaceId && canRead
+    ? activeFilter(supabase.from("leads").select("id,title,source,description,status,priority,estimated_value,currency_code,archived_at,created_at,customers(name)", { count: "exact" }).eq("workspace_id", workspaceId).order("created_at", { ascending: false }), showArchived)
+    : null;
+  const opportunityQuery = workspaceId && canRead
+    ? activeFilter(supabase.from("opportunities").select("id,title,stage,expected_value,currency_code,expected_close_on,status,archived_at,created_at,customers(name)", { count: "exact" }).eq("workspace_id", workspaceId).order("created_at", { ascending: false }), showArchived)
+    : null;
+
+  const [customersResult, contactsResult, leadsResult, opportunitiesResult, customerOptionsResult] = await Promise.all([
+    customerQuery ? (search ? customerQuery.ilike("name", `%${search}%`) : customerQuery).range(from("customer"), from("customer") + PAGE_SIZE) : Promise.resolve({ data: [], count: 0, error: null }),
+    contactQuery ? (search ? contactQuery.ilike("first_name", `%${search}%`) : contactQuery).range(from("contact"), from("contact") + PAGE_SIZE) : Promise.resolve({ data: [], count: 0, error: null }),
+    leadQuery ? (search ? leadQuery.ilike("title", `%${search}%`) : leadQuery).range(from("lead"), from("lead") + PAGE_SIZE) : Promise.resolve({ data: [], count: 0, error: null }),
+    opportunityQuery ? (search ? opportunityQuery.ilike("title", `%${search}%`) : opportunityQuery).range(from("opportunity"), from("opportunity") + PAGE_SIZE) : Promise.resolve({ data: [], count: 0, error: null }),
+    canWrite && workspaceId ? supabase.from("customers").select("id,name").eq("workspace_id", workspaceId).is("archived_at", null).order("name").limit(300) : Promise.resolve({ data: [], error: null }),
   ]);
-  const workspace = workspaces.data?.[0];
-  const canRead = !customers.error && !leads.error && !opportunities.error;
 
-  return <main className="mx-auto max-w-7xl px-6 py-10 lg:px-8"><div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end"><div><p className="text-sm font-semibold tracking-[0.14em] text-[var(--betanor-blue)] uppercase">CRM</p><h1 className="mt-3 text-3xl font-semibold tracking-tight text-[var(--betanor-navy)]">Client relationships, in context.</h1><p className="mt-3 max-w-2xl text-base leading-7 text-[var(--betanor-muted)]">Capture customers, contacts, leads, opportunities, and their next commercial action in one protected workspace.</p></div><Badge tone="info">Workspace-scoped</Badge></div>{!canRead || !workspace ? <Card className="mt-8 p-6"><h2 className="text-lg font-semibold text-[var(--betanor-navy)]">CRM access is required</h2><p className="mt-2 text-sm text-[var(--betanor-muted)]">Ask an administrator to assign CRM access to your account.</p></Card> : <><div className="mt-8 grid gap-5 xl:grid-cols-3"><Card className="p-5"><h2 className="font-semibold text-[var(--betanor-navy)]">New customer</h2><form action={createCustomer} className="mt-4 grid gap-3"><input type="hidden" name="workspaceId" value={workspace.id} /><Input name="name" required placeholder="Organization name" /><Input name="legalName" placeholder="Legal name" /><Input name="email" type="email" placeholder="Email" /><Input name="phone" placeholder="Phone" /><Button type="submit">Save customer</Button></form></Card><Card className="p-5"><h2 className="font-semibold text-[var(--betanor-navy)]">New lead</h2><form action={createLead} className="mt-4 grid gap-3"><input type="hidden" name="workspaceId" value={workspace.id} /><Input name="title" required placeholder="Lead title" /><Input name="source" placeholder="Source" /><select name="customerId" className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm"><option value="">No customer linked</option>{customers.data?.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select><Input name="estimatedValue" type="number" min="0" placeholder="Estimated value (ETB)" /><textarea name="description" rows={2} className="rounded-lg border border-[var(--betanor-border)] px-3 py-2 text-sm" placeholder="Requirement or context" /><Button type="submit">Save lead</Button></form></Card><Card className="p-5"><h2 className="font-semibold text-[var(--betanor-navy)]">New contact</h2><form action={createContact} className="mt-4 grid gap-3"><select name="customerId" required className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm"><option value="">Choose customer</option>{customers.data?.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select><Input name="firstName" required placeholder="First name" /><Input name="lastName" placeholder="Last name" /><Input name="title" placeholder="Role / title" /><Input name="email" type="email" placeholder="Email" /><Button type="submit">Save contact</Button></form></Card></div><div className="mt-8 grid gap-5 xl:grid-cols-3"><CrmList title="Customers" empty="No customers have been added." rows={customers.data?.map((item) => ({ title: item.name, meta: [item.email, item.phone].filter(Boolean).join(" · "), status: item.status })) ?? []} /><CrmList title="Leads" empty="No leads have been added." rows={leads.data?.map((item) => ({ title: item.title, meta: [item.customers?.[0]?.name, item.source, item.estimated_value ? `ETB ${item.estimated_value}` : null].filter(Boolean).join(" · "), status: item.status })) ?? []} /><CrmList title="Opportunities" empty="No opportunities have been added." rows={opportunities.data?.map((item) => ({ title: item.title, meta: [item.customers?.[0]?.name, item.expected_value ? `${item.currency_code} ${item.expected_value}` : null].filter(Boolean).join(" · "), status: item.stage })) ?? []} /></div></>}</main>;
+  const rows = {
+    customer: ((customersResult.data ?? []) as CrmCustomer[]).slice(0, PAGE_SIZE),
+    contact: ((contactsResult.data ?? []) as CrmContact[]).slice(0, PAGE_SIZE),
+    lead: ((leadsResult.data ?? []) as CrmLead[]).slice(0, PAGE_SIZE),
+    opportunity: ((opportunitiesResult.data ?? []) as CrmOpportunity[]).slice(0, PAGE_SIZE),
+  };
+  const customerOptions = (customerOptionsResult.data ?? []) as Array<{ id: string; name: string }>;
+  const errors = [customersResult.error, contactsResult.error, leadsResult.error, opportunitiesResult.error].filter(Boolean);
+  const savedLabel = params.saved ? `${params.saved[0]?.toUpperCase()}${params.saved.slice(1)} record saved.` : "";
+
+  return <main className="mx-auto max-w-7xl px-5 py-8 sm:px-6 lg:px-8 lg:py-10">
+    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-sm font-semibold tracking-[0.14em] text-[var(--betanor-blue)] uppercase">Sales · CRM</p><h1 className="mt-3 text-3xl font-semibold tracking-tight text-[var(--betanor-navy)]">Customer relationships</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--betanor-muted)]">Manage organizations, contacts, qualified leads, and sales opportunities with clear ownership of every record.</p></div><Badge tone="info">{access.workspace?.name ?? "Workspace-scoped"}</Badge></div>
+    {params.error ? <Card role="alert" className="mt-6 border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{params.error === "access" ? "Your account does not have permission to make that change." : params.error === "validation" ? "Check the required details, linked customer, email, and amount, then try again." : params.error === "archive" || params.error === "restore" ? "The archive or restore action could not be completed. Refresh the register and retry." : "This CRM record could not be saved. Check the record and your access, then retry."}</Card> : params.saved ? <Card role="status" className="mt-6 border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{savedLabel}</Card> : null}
+    {!canRead || !workspaceId ? <Card className="mt-7 p-6 text-sm text-[var(--betanor-muted)]">CRM access is required. Ask an administrator to assign CRM read or write access.</Card> : <>
+      <div className="mt-7"><CrmSearch search={search} showArchived={showArchived}/></div>
+      {errors.length ? <Card role="alert" className="mt-5 border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Some CRM lists could not be loaded. Check the database permissions and refresh the page.</Card> : null}
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{(["customer", "contact", "lead", "opportunity"] as CrmKind[]).map((kind) => <a key={kind} href={`#${kind === "contact" ? "contacts" : kind === "opportunity" ? "opportunities" : `${kind}s`}`} className="rounded-xl border border-[var(--betanor-border)] bg-white p-4 transition hover:border-[var(--betanor-blue)]"><p className="text-xs font-semibold uppercase tracking-wide text-[var(--betanor-muted)]">{kind === "contact" ? "Contacts" : `${kind[0]?.toUpperCase()}${kind.slice(1)}s`}</p><p className="mt-2 text-2xl font-semibold text-[var(--betanor-navy)]">{kind === "customer" ? customersResult.count ?? 0 : kind === "contact" ? contactsResult.count ?? 0 : kind === "lead" ? leadsResult.count ?? 0 : opportunitiesResult.count ?? 0}</p></a>)}</div>
+      <div className="mt-7 grid gap-6 xl:grid-cols-2"><CrmRecordManager kind="customer" title="Customers" rows={rows.customer} customers={customerOptions} canWrite={canWrite} canRead page={pages.customer} hasPrevious={pages.customer > 1} hasNext={(customersResult.count ?? 0) > pages.customer * PAGE_SIZE} search={search} showArchived={showArchived}/><CrmRecordManager kind="contact" title="Customer contacts" rows={rows.contact} customers={customerOptions} canWrite={canWrite} canRead page={pages.contact} hasPrevious={pages.contact > 1} hasNext={(contactsResult.count ?? 0) > pages.contact * PAGE_SIZE} search={search} showArchived={showArchived}/><CrmRecordManager kind="lead" title="Leads" rows={rows.lead} customers={customerOptions} canWrite={canWrite} canRead page={pages.lead} hasPrevious={pages.lead > 1} hasNext={(leadsResult.count ?? 0) > pages.lead * PAGE_SIZE} search={search} showArchived={showArchived}/><CrmRecordManager kind="opportunity" title="Opportunities" rows={rows.opportunity} customers={customerOptions} canWrite={canWrite} canRead page={pages.opportunity} hasPrevious={pages.opportunity > 1} hasNext={(opportunitiesResult.count ?? 0) > pages.opportunity * PAGE_SIZE} search={search} showArchived={showArchived}/></div>
+    </>}
+  </main>;
 }
-
-function CrmList({ title, empty, rows }: { title: string; empty: string; rows: Array<{ title: string; meta: string; status: string }> }) { return <Card className="overflow-hidden"><div className="flex items-center justify-between border-b border-[var(--betanor-border)] px-5 py-4"><h2 className="font-semibold text-[var(--betanor-navy)]">{title}</h2><span className="text-sm text-[var(--betanor-muted)]">{rows.length}</span></div>{rows.length ? <ul className="divide-y divide-[var(--betanor-border)]">{rows.map((row) => <li key={`${row.title}-${row.meta}`} className="px-5 py-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-[var(--betanor-navy)]">{row.title}</p><p className="mt-1 truncate text-xs text-[var(--betanor-muted)]">{row.meta || "No additional detail"}</p></div><Badge tone={row.status === "active" || row.status === "approved" ? "success" : "draft"}>{row.status}</Badge></div></li>)}</ul> : <p className="px-5 py-8 text-sm text-[var(--betanor-muted)]">{empty}</p>}</Card>; }
