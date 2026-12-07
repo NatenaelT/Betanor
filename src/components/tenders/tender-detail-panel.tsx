@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FieldLabel, Input } from "@/components/ui/input";
+import { TenderGuaranteesSection } from "@/components/tenders/tender-guarantees-section";
 import { useAppDialog } from "@/components/ui/app-dialog-provider";
 
 const checklistCategories = [
@@ -31,7 +32,7 @@ type Requirement = {
   attachment_mime_type?: string | null;
   attachment_size_bytes?: number | null;
 };
-type Guarantee = { id: string; guarantee_type: string; reference_number: string; financial_institution?: string | null; amount: number; expiry_date?: string | null; status: string };
+type Guarantee = { id: string; guarantee_type: string; reference_number: string; financial_institution: string | null; amount: number; currency_code: string; issue_date: string | null; expiry_date: string | null; beneficiary: string | null; purpose: string | null; status: string; release_return_date: string | null; notes: string | null };
 type TenderDetail = { id: string; title: string; reference_number: string; procuring_organization?: string | null; description?: string | null; tender_type?: string | null; status: string; submission_deadline?: string | null; estimated_value?: number | null; currency_code?: string | null; issue_date?: string | null; department_id?: string | null };
 type TenderDepartment = { id: string; name: string };
 
@@ -269,14 +270,6 @@ export function TenderDetailPanel({
       </Card>
     </div>
 
-    <div className="space-y-6">
-      <Card className="p-5 sm:p-6">
-        <div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold text-[var(--betanor-navy)]">CPO & bank guarantees</h2><p className="mt-1 text-xs text-[var(--betanor-muted)]">Optional tracking. Add a security only when applicable.</p></div><span className="text-xs text-[var(--betanor-muted)]">{guarantees.length} record{guarantees.length === 1 ? "" : "s"}</span></div>
-        {guarantees.length ? <div className="mt-4 space-y-2">{guarantees.map((guarantee) => <div key={guarantee.id} className="rounded-lg border border-[var(--betanor-border)] p-3"><div className="flex items-center justify-between gap-3"><p className="text-sm font-semibold text-[var(--betanor-navy)]">{guarantee.guarantee_type.replaceAll("_", " ")}</p><Badge tone={guarantee.status === "ACTIVE" ? "success" : "warning"}>{guarantee.status}</Badge></div><p className="mt-1 text-xs text-[var(--betanor-muted)]">{guarantee.reference_number} · {guarantee.financial_institution || "Institution not set"}</p><p className="mt-2 text-sm font-semibold text-[var(--betanor-navy)]">{guarantee.amount.toLocaleString()} · expires {guarantee.expiry_date || "not set"}</p></div>)}</div> : <p className="mt-4 text-sm text-[var(--betanor-muted)]">No guarantees recorded.</p>}
-        {canGuarantee && !locked ? <form className="mt-5 grid gap-3" onSubmit={(event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget).entries()); void post(`/api/tenders/${tender.id}/guarantees`, body); }}>
-          <div className="grid gap-3 sm:grid-cols-2"><div><FieldLabel required htmlFor="guarantee-reference">Reference</FieldLabel><Input id="guarantee-reference" name="referenceNumber" required /></div><div><FieldLabel required htmlFor="guarantee-type">Type</FieldLabel><select id="guarantee-type" name="guaranteeType" className="min-h-10 w-full rounded-lg border px-3 text-sm"><option value="CPO">CPO</option><option value="BANK_GUARANTEE">Bank guarantee</option><option value="BID_SECURITY">Bid security</option><option value="PERFORMANCE_GUARANTEE">Performance guarantee</option><option value="ADVANCE_PAYMENT_GUARANTEE">Advance payment guarantee</option><option value="OTHER_GUARANTEE">Other</option></select></div><div><FieldLabel htmlFor="guarantee-bank">Bank / institution</FieldLabel><Input id="guarantee-bank" name="financialInstitution" /></div><div><FieldLabel required htmlFor="guarantee-amount">Amount</FieldLabel><Input id="guarantee-amount" name="amount" type="number" min="0" step="0.01" defaultValue="0" /></div><div><FieldLabel htmlFor="guarantee-expiry">Expiry</FieldLabel><Input id="guarantee-expiry" name="expiryDate" type="date" /></div><div><FieldLabel htmlFor="guarantee-status">Status</FieldLabel><select id="guarantee-status" name="status" className="min-h-10 w-full rounded-lg border px-3 text-sm"><option value="REQUESTED">Requested</option><option value="IN_PREPARATION">In preparation</option><option value="ISSUED">Issued</option><option value="ACTIVE">Active</option></select></div></div><Button size="sm" type="submit" disabled={busy}>Add optional guarantee</Button>
-        </form> : null}
-      </Card>
-    </div>
+    <div className="space-y-6"><TenderGuaranteesSection tenderId={tender.id} guarantees={guarantees} canManage={canGuarantee} locked={locked} /></div>
   </div>;
 }

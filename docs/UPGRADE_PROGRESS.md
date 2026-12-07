@@ -7,13 +7,13 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - Upgrade the existing app incrementally; preserve routes, records, permissions, UI, and integrations.
 - Treat migrations as forward-only and review RLS before applying them.
 - Do not post historical transactions or infer opening balances.
-- Production deployment and database changes remain gated until explicitly approved against the supplied instruction.
+- Production deployment and database changes require explicit owner authorization. The owner has authorized the current production release and incremental database changes; unresolved statutory, historical-posting, and external-provider decisions remain gated.
 
 ## Specification and baseline
 
 - Created [`BETANOR_MASTER_SPECIFICATION.md`](../BETANOR_MASTER_SPECIFICATION.md) from the user's pasted upgrade instruction, requirements in this conversation, and current repository documentation. No separate source master was provided; tax, legal, accounting, provider, and business decisions remain explicitly open in the created specification.
 - Existing architecture and implementation documents were reviewed. They describe a single Betanor workspace on Next.js, Supabase, and Vercel; they state that finance is operational management finance and that statutory/accounting policy needs approved business rules.
-- Baseline branch: `main`; initial working commit: `dd1d536` (`Attach letter PDFs to email and improve rich editor`). Production `main` had advanced to `8a08066`; that newer work was merged before this release. Existing untracked user files were preserved.
+- Baseline branch: `main`; initial working commit: `dd1d536` (`Attach letter PDFs to email and improve rich editor`). Production `main` had advanced to `8a08066`; that newer work was merged before this release. Current live finance release: `34bfe4b` (`Advance Ethiopia finance workflows`), deployed to `betanor.et` by Vercel deployment `dpl_7q1mYVyh4DVYx1ZPyRZihvS2ctka`. Existing untracked user files were preserved.
 - Live Supabase project: 123 public tables; inspected finance tables had four invoices and four payments, with no chart-of-account rows, journal headers, or journal lines. The approved migrations added functions and changed function grants only; no business or financial rows were changed.
 - Supabase issue checks completed for security, performance, and health. Before this release the checks found 12 anon-executable and 37 authenticated-executable SECURITY DEFINER functions, plus multiple-policy, unindexed-FK, and Auth configuration warnings. After the migrations, `anon` can no longer execute `publish_payroll_cycle`; the receipt RPC is authenticated-only and performs explicit user and finance permission checks. Other advisory findings remain for individual review.
 
@@ -22,10 +22,10 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 | Area | Classification | Evidence / remaining work |
 |---|---|---|
 | Finance operations | Partially implemented | Dashboard, invoices/receipts, expenses, budgets, VAT and withholding are present. Accounting schema/UI exists, but the live chart and journal are empty. Master-spec reporting and approved account mappings are unavailable. |
-| Manual journal and ledger | Database controls deployed; UI release in progress | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are being released. |
+| Manual journal and ledger | Deployed | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are live. |
 | Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Workflow/RBAC behavior still needs staging verification. |
 | Invoice receipts | Deployed; role-based workflow verification pending | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. |
-| Tenders | Partially implemented | Existing tender register, checklist, guarantee records, linked letter/task workflows, and immutable submission are documented. Authorized external discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
+| Tenders | In progress | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. This increment adds whole-register server search/status filtering, accurate workspace totals, validation, and guarantee update/cancel controls. External discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, chats, mailbox, and correspondence routes exist. The full requested channel/call/email automation scope is not evidenced as complete. |
 | Letters, email, and print | Deployed; visual workflow verification pending | The rich editor and A4/PDF flows exist. Plain-text conversion now keeps nested decimal, alphabetic, Roman, and bullet markers. Rich formatting through edit, save, preview, and send still needs visual verification. |
 | Cross-module CRUD audit | In progress | The application has 61 workspace route paths. Invoice listing already uses search/status filtering, pagination, and record dialogs. A complete entity-by-entity CRUD/RBAC/RLS/mobile audit remains to be recorded. |
@@ -72,8 +72,8 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 
 ## Next safe work
 
-1. Release and verify the current finance UI changes against the live database, without creating test financial records.
-2. Continue the remaining module CRUD/RBAC/RLS/responsiveness audit, starting with tenders and communications.
+1. Release and verify the tender-register and guarantee-management increment without creating production tender or guarantee records.
+2. Continue the remaining module CRUD/RBAC/RLS/responsiveness audit, then inspect communications.
 3. Verify rich email/letter formatting visually through edit, save, preview, and send; inspect generated A4 PDF and Word output, including nested lists. Check the electronic signature/stamp trail.
 4. Keep chart-of-account structure, opening balances, historical mappings, and accounting-report definitions configurable until finance policy is confirmed. No historical financial rows were changed.
 
@@ -102,4 +102,25 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 
 - Supabase recorded `finance_approval_and_register_controls` at `20261207104521` and `finance_dashboard_fiscal_periods` at `20261207104833`; local filenames now match those versions.
 - The Supabase security/performance advisor still reports existing broad workspace warnings, including legacy public/authenticated SECURITY DEFINER routines and multiple permissive policies. The new finance mutation RPCs are callable only by `authenticated`, verify `auth.uid()` and the finance permission, and are not available to `anon`.
-- Application lint and TypeScript checks pass. The finance UI code has not yet been pushed/deployed at the time of this tracker update.
+- Application lint and TypeScript checks pass. Vercel deployment `dpl_7q1mYVyh4DVYx1ZPyRZihvS2ctka` reached `READY` for commit `34bfe4bced3a60e28317f37db3ac41bb67a48723`, has the `betanor.et` alias, and `https://betanor.et` returned HTTP 200 after release. No test or financial rows were created.
+
+## Tender register and guarantee increment (2026-12-07)
+
+- Tender search and status filters now run in Postgres before pagination, so results cover the accessible register instead of only the currently loaded page.
+- Tender pipeline totals now use workspace-scoped row counts rather than counting only the visible page. Pagination keeps filters and corrects out-of-range pages.
+- Tender deadlines display in `Africa/Addis_Ababa`; currency display uses the locale consistently.
+- Tender create and list APIs now validate status filters, references, text lengths, currency, dates, amounts, and workspace department relationships. Search terms are normalized before constructing PostgREST OR filters.
+- CPO and bank guarantee records now expose create and update forms for their recorded fields, with status-aware badges and Ethiopian birr defaults. Draft cancellation is confirmed and retains the row as `CANCELLED`; issued or active records cannot be deleted through that action.
+- Guarantee API mutations require an active signed-in user with `tender.manage_guarantees`, validate fields, scope the tender to the active workspace, reject submitted tenders, and restrict cancellation to requested or in-preparation records.
+- No tender or guarantee records were created or changed during implementation. No database schema or permission changes were needed.
+- TypeScript and lint pass; lint reports only the seven existing `<img>` optimization warnings. `git diff --check` passes. Deployment to production is pending this increment's push.
+
+### Tender files in this increment
+
+- `src/app/workspace/tenders/page.tsx`
+- `src/app/workspace/tenders/[id]/page.tsx`
+- `src/app/api/tenders/route.ts`
+- `src/app/api/tenders/[id]/guarantees/route.ts`
+- `src/components/tenders/tender-management-panel.tsx`
+- `src/components/tenders/tender-detail-panel.tsx`
+- `src/components/tenders/tender-guarantees-section.tsx`
