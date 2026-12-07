@@ -38,12 +38,11 @@ export async function createLetterPdfAttachments(input: {
     if (error || !letter) throw new EmailLetterAttachmentError("A linked letter could not be loaded as a PDF.", 404);
 
     let content: Buffer;
-    if (letter.status === "SUBMITTED" && letter.final_pdf_path) {
-      const { data, error: downloadError } = await input.supabase.storage.from("betanor-letters").download(letter.final_pdf_path);
-      if (downloadError || !data) throw new EmailLetterAttachmentError("The finalized letter PDF could not be retrieved. Try downloading it from the letter first.", 502);
-      content = Buffer.from(await data.arrayBuffer());
-    } else {
+    try {
+      // Render a sharing copy from the saved letter, including finalized records with older PDFs.
       content = generateLetterPdf(letter, input.workspace);
+    } catch {
+      throw new EmailLetterAttachmentError("The letter PDF could not be generated with its official letterhead.", 500);
     }
 
     totalBytes += content.byteLength;

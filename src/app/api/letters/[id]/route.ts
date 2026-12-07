@@ -50,7 +50,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (updateError) return error(updateError.message, updateError.code === "55000" ? 409 : 400); if (!updated) return error("The letter could not be updated.", 409);
   await createVersion(supabase, updated as unknown as LetterRecord, "EDITED", access.userId); await audit(supabase, access.workspaceId, id, "letter.edited", { status: (updated as unknown as LetterRecord).status, electronic_signature_cleared: signatureCleared });
   if (signedAt && signedAt !== letter.signed_at) await audit(supabase, access.workspaceId, id, "letter.signature_applied", { signed_at: signedAt, stamp_attached: Boolean(stamp) });
-  return NextResponse.json({ letter: updated, signatureCleared, message: signatureCleared ? "Changes saved. The old electronic signature was cleared; draw it again before publishing." : undefined });
+  return NextResponse.json({ letter: updated, signatureCleared, message: signatureCleared ? "Changes saved. The old electronic signature was cleared; add it again before publishing." : undefined });
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {

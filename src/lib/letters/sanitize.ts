@@ -87,7 +87,7 @@ export function sanitizeLetterHtml(input: unknown) {
 }
 
 function decodeHtmlEntities(value: string) {
-  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", bull: "•", middot: "·" };
+  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", bull: "•", middot: "·", copy: "©", reg: "®", euro: "€", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…" };
   return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
     if (code[0] === "#") {
       const hex = code[1]?.toLowerCase() === "x";
@@ -136,13 +136,15 @@ function listMarker(list: TextList) {
   return `${number}.`;
 }
 
-/** Converts sanitized editor HTML to a readable plain-text alternative, preserving nested list numbering. */
-export function letterHtmlToText(input: unknown) {
-  const html = sanitizeLetterHtml(input);
+function extractLetterText(html: string, paragraphBreak: string) {
   const tokens = html.match(/<[^>]*>|[^<]+/g) ?? [];
   const lists: TextList[] = [];
   let output = "";
-  const newline = () => { if (output && !output.endsWith("\n")) output += "\n"; };
+  const lineBreak = (breakText: string) => {
+    if (!output) return;
+    const trailingBreaks = /\n*$/.exec(output)?.[0].length ?? 0;
+    if (trailingBreaks < breakText.length) output += breakText.slice(trailingBreaks);
+  };
 
   for (const token of tokens) {
     if (!token.startsWith("<")) {
@@ -156,27 +158,39 @@ export function letterHtmlToText(input: unknown) {
     const tag = match[2].toLowerCase();
     const attributes = match[3];
 
-    if (tag === "br") { newline(); continue; }
-    if (tag === "hr") { newline(); output += "---"; newline(); continue; }
+    if (tag === "br") { lineBreak("\n"); continue; }
+    if (tag === "hr") { lineBreak("\n"); output += "---"; lineBreak("\n"); continue; }
     if (tag === "ol" || tag === "ul") {
-      if (closing) { lists.pop(); newline(); }
-      else { newline(); lists.push({ tag, style: listStyleFromAttributes(attributes, tag), next: Number(/\bstart="(\d+)"/i.exec(attributes)?.[1] || 1) }); }
+      if (closing) { lists.pop(); lineBreak("\n"); }
+      else { lineBreak("\n"); lists.push({ tag, style: listStyleFromAttributes(attributes, tag), next: Number(/\bstart="(\d+)"/i.exec(attributes)?.[1] || 1) }); }
       continue;
     }
     if (tag === "li") {
-      if (closing) { newline(); continue; }
-      newline();
+      if (closing) { lineBreak("\n"); continue; }
+      lineBreak("\n");
       const list = lists.at(-1);
       if (list) output += `${"  ".repeat(Math.max(0, lists.length - 1))}${listMarker(list)} `;
       continue;
     }
-    if (tag === "tr") { newline(); continue; }
+    if (tag === "tr") { lineBreak("\n"); continue; }
     if (tag === "td" || tag === "th") {
       if (!closing && output && !/[\n\t ]$/.test(output)) output += "\t";
       continue;
     }
-    if (closing && ["p", "div", "pre", "blockquote", "tr", "h1", "h2", "h3"].includes(tag)) newline();
+    if (["p", "div", "pre", "blockquote", "h1", "h2", "h3", "table"].includes(tag)) lineBreak(paragraphBreak);
   }
 
   return output.replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Converts sanitized editor HTML to a readable plain-text alternative, preserving nested list numbering. */
+export function letterHtmlToText(input: unknown) {
+  return extractLetterText(sanitizeLetterHtml(input), "\n");
+}
+
+export function letterBodyParagraphs(input: unknown) {
+  return extractLetterText(sanitizeLetterHtml(input), "\n\n")
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.split("\n").map((line) => line.trim()))
+    .filter((lines) => lines.some(Boolean));
 }

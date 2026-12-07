@@ -148,7 +148,9 @@ label:not([data-required]):has(+ textarea[required])::after {
 .letter-rich-text table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
 .letter-rich-text th, .letter-rich-text td { border: 1px solid var(--betanor-border); padding: 0.5rem; text-align: left; }
 .letter-rich-text blockquote { border-left: 3px solid var(--betanor-gold); padding-left: 1rem; color: var(--betanor-muted); }
-.letter-print-paper { width: min(210mm, 100%); min-height: 297mm; margin-inline: auto; background: #fff; }
+.letter-print-paper { width: min(210mm, 100%); margin-inline: auto; background: #fff; }
+.letter-pdf-preview { height: clamp(34rem, 78vh, 61rem); }
+.letter-print-body { padding: 1.5rem 12.1%; overflow-wrap: anywhere; }
 
 @media print {
   @page { size: A4; margin: 0; }
@@ -162,7 +164,7 @@ label:not([data-required]):has(+ textarea[required])::after {
   .letter-print-paper { width: 210mm !important; min-height: 297mm !important; margin: 0 auto !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
   .letter-print-header { position: fixed !important; top: 0; left: 0; width: 210mm !important; height: 41mm !important; object-fit: fill; }
   .letter-print-footer { position: fixed !important; bottom: 0; left: 0; width: 210mm !important; height: 32mm !important; object-fit: fill; }
-  .letter-print-body { box-sizing: border-box; width: 210mm; min-height: 297mm; margin: 0 !important; padding: 46mm 23mm 38mm !important; font-size: 10.5pt !important; line-height: 1.55 !important; }
+  .letter-print-body { box-sizing: border-box; width: 210mm; min-height: 297mm; margin: 0 !important; padding: 50.8mm 25.4mm 44.45mm !important; font-size: 10.5pt !important; line-height: 1.55 !important; }
   .letter-print-body > p,
   .letter-print-body li,
   .letter-print-body table { break-inside: avoid; }
