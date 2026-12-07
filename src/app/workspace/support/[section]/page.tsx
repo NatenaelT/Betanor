@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { PageControls } from "@/components/ui/page-controls";
 import { SupportRealtimeBridge } from "@/components/support/support-realtime-bridge";
+import { SupportRecordManager } from "@/components/support/support-record-manager";
 import { createClient } from "@/lib/supabase/server";
 import { resolveWorkspace } from "@/lib/workspace-context";
 
@@ -30,7 +31,7 @@ const views: Record<string, SupportView> = {
   contracts: {
     title: "Support contracts",
     table: "support_contracts",
-    fields: ["code", "title", "customer_id", "sla_id", "service_scope", "status", "starts_on", "ends_on"],
+    fields: ["code", "title", "customer_id", "project_id", "sla_id", "service_scope", "remote_support", "onsite_support", "status", "starts_on", "ends_on"],
     searchFields: ["code", "title"],
     permission: "support.manage_contracts",
     statusFilter: { column: "status", options: ["draft", "active", "suspended", "expired", "closed"] },
@@ -56,14 +57,14 @@ const views: Record<string, SupportView> = {
   onsite: {
     title: "On-site support",
     table: "support_schedule_entries",
-    fields: ["title", "customer_id", "scheduled_for", "weekday", "starts_at", "ends_at", "location", "entry_type"],
+    fields: ["title", "customer_id", "project_id", "assigned_employee_id", "scheduled_for", "weekday", "starts_at", "ends_at", "location", "entry_type"],
     searchFields: ["title", "location", "entry_type"],
     permission: "support.manage_schedule",
   },
   assets: {
     title: "Asset management",
     table: "support_assets",
-    fields: ["asset_tag", "asset_type", "brand", "model", "operating_system", "location", "status"],
+    fields: ["asset_tag", "asset_type", "customer_id", "project_id", "brand", "model", "serial_number", "operating_system", "location", "installed_on", "notes", "status"],
     searchFields: ["asset_tag", "asset_type", "brand", "model", "serial_number", "location"],
     permission: "support.manage_assets",
     statusFilter: { column: "status", options: ["active", "repair", "retired", "lost"] },
@@ -71,7 +72,7 @@ const views: Record<string, SupportView> = {
   lifecycle: {
     title: "Onboarding / offboarding",
     table: "support_lifecycle_records",
-    fields: ["employee_name", "employee_email", "lifecycle_type", "status", "due_on"],
+    fields: ["employee_name", "employee_email", "customer_id", "project_id", "lifecycle_type", "status", "due_on", "checklist"],
     searchFields: ["employee_name", "employee_email", "lifecycle_type", "status"],
     permission: "support.manage_assets",
     statusFilter: { column: "status", options: ["pending", "in_progress", "completed", "cancelled"] },
@@ -79,7 +80,7 @@ const views: Record<string, SupportView> = {
   calendar: {
     title: "Support schedule / calendar",
     table: "support_schedule_entries",
-    fields: ["title", "customer_id", "scheduled_for", "weekday", "starts_at", "ends_at", "location", "entry_type"],
+    fields: ["title", "customer_id", "project_id", "assigned_employee_id", "scheduled_for", "weekday", "starts_at", "ends_at", "location", "entry_type"],
     searchFields: ["title", "location", "entry_type"],
   },
   tasks: {
@@ -118,6 +119,15 @@ const views: Record<string, SupportView> = {
     permission: "support.view_reports",
     statusFilter: { column: "status", options: ["New", "Acknowledged", "Assigned", "In Progress", "Waiting for Customer", "Waiting for Internal Team", "Scheduled Remote Session", "Scheduled On-Site Visit", "Resolved", "Closed", "Reopened", "Cancelled"] },
   },
+};
+
+const managerPermissions: Record<string, string> = {
+  contracts: "support.manage_contracts",
+  assets: "support.manage_assets",
+  lifecycle: "support.manage_assets",
+  onsite: "support.manage_schedule",
+  calendar: "support.manage_schedule",
+  sla: "support.manage_contracts",
 };
 
 const PAGE_SIZE = 50;
@@ -201,6 +211,21 @@ export default async function SupportSectionPage({
   const hasNextPage = (data?.length ?? 0) > PAGE_SIZE;
   const rows = (data ?? []).slice(0, PAGE_SIZE);
   const canCreate = section === "tickets" && access.permissions.has("support.create");
+  const managerPermission = managerPermissions[section];
+  const canManageRecords = Boolean(managerPermission && access.permissions.has(managerPermission));
+  const supportsRecordManagement = ["contracts", "assets", "lifecycle", "onsite", "calendar", "sla"].includes(section);
+  const canAssignEmployees = access.permissions.has("hr.read") || access.permissions.has("hr.manage") || access.permissions.has("users.manage");
+  const optionResults = supportsRecordManagement ? await Promise.all([
+    db.from("customers").select("id,name").eq("workspace_id", access.workspaceId).order("name").limit(300),
+    db.from("projects").select("id,name,project_code").eq("workspace_id", access.workspaceId).order("created_at", { ascending: false }).limit(300),
+    db.from("support_sla_policies").select("id,name").eq("workspace_id", access.workspaceId).order("name").limit(100),
+    canAssignEmployees ? db.from("employees").select("id,first_name,last_name,employee_number").eq("workspace_id", access.workspaceId).order("first_name").limit(300) : Promise.resolve({ data: [] }),
+  ]) : [];
+  const [customerResult, projectResult, slaResult, employeeResult] = optionResults as any[];
+  const customers = (customerResult?.data ?? []).map((item: any) => ({ id: item.id, label: item.name }));
+  const projects = (projectResult?.data ?? []).map((item: any) => ({ id: item.id, label: `${item.project_code ? item.project_code + " · " : ""}${item.name}` }));
+  const slas = (slaResult?.data ?? []).map((item: any) => ({ id: item.id, label: item.name }));
+  const employees = (employeeResult?.data ?? []).map((item: any) => ({ id: item.id, label: `${item.employee_number ? item.employee_number + " · " : ""}${item.first_name} ${item.last_name}` }));
 
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -212,7 +237,7 @@ export default async function SupportSectionPage({
           <h1 className="mt-2 text-3xl font-semibold text-[var(--betanor-navy)]">{view.title}</h1>
           <p className="mt-2 text-sm text-[var(--betanor-muted)]">Search and filter records you are authorized to access. Lists load 50 records at a time.</p>
         </div>
-        {canCreate ? <Link href="/workspace/support/tickets/new" className="rounded-lg bg-[var(--betanor-blue)] px-4 py-2.5 text-sm font-semibold text-white">＋ Create ticket</Link> : null}
+        <div className="flex flex-wrap gap-2">{supportsRecordManagement ? <SupportRecordManager section={section === "onsite" || section === "calendar" ? "schedule" : section} customers={customers} projects={projects} slas={slas} employees={employees} canManage={canManageRecords} canAssignEmployees={canAssignEmployees} /> : null}{canCreate ? <Link href="/workspace/support/tickets/new" className="rounded-lg bg-[var(--betanor-blue)] px-4 py-2.5 text-sm font-semibold text-white">＋ Create ticket</Link> : null}</div>
       </div>
 
       <Card className="mt-6 p-4 sm:p-5">
@@ -242,7 +267,7 @@ export default async function SupportSectionPage({
           <div role="region" aria-label={view.title + " table; scroll horizontally on small screens"} tabIndex={0} className="overflow-x-auto overscroll-x-contain touch-pan-x">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <tr>{view.fields.map((field) => <th key={field} className="px-4 py-3">{field.replaceAll("_", " ")}</th>)}</tr>
+                <tr>{view.fields.map((field) => <th key={field} className="px-4 py-3">{field.replaceAll("_", " ")}</th>)}{supportsRecordManagement ? <th className="sticky right-0 bg-slate-50 px-4 py-3 text-right">Actions</th> : null}</tr>
               </thead>
               <tbody>
                 {rows.map((row: any, index: number) => (
@@ -254,6 +279,7 @@ export default async function SupportSectionPage({
                           : <span className={fieldIndex === 0 ? "font-medium" : ""}>{text(row[field])}</span>}
                       </td>
                     ))}
+                    {supportsRecordManagement ? <td className="sticky right-0 border-b bg-white px-3 py-2 text-right"><SupportRecordManager section={section === "onsite" || section === "calendar" ? "schedule" : section} record={row} customers={customers} projects={projects} slas={slas} employees={employees} canManage={canManageRecords} canAssignEmployees={canAssignEmployees} /></td> : null}
                   </tr>
                 ))}
               </tbody>
