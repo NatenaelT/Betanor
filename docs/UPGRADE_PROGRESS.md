@@ -22,12 +22,12 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 | Area | Classification | Evidence / remaining work |
 |---|---|---|
 | Finance operations | Partially implemented | Dashboard, invoices/receipts, expenses, budgets, VAT and withholding are present. Accounting schema/UI exists, but the live chart and journal are empty. Master-spec reporting and approved account mappings are unavailable. |
-| Manual journal save | Database migration live; app release pending | The old draft editor used separate header/delete/insert requests. The update supports multiple balanced lines and saves them atomically through a permission-checked RPC. |
+| Manual journal save | Deployed; role-based workflow verification pending | The old draft editor used separate header/delete/insert requests. The update supports multiple balanced lines and saves them atomically through a permission-checked RPC. |
 | Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Workflow/RBAC behavior still needs staging verification. |
-| Invoice receipts | Database migration live; app release pending | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. |
+| Invoice receipts | Deployed; role-based workflow verification pending | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. |
 | Tenders | Partially implemented | Existing tender register, checklist, guarantee records, linked letter/task workflows, and immutable submission are documented. Authorized external discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, chats, mailbox, and correspondence routes exist. The full requested channel/call/email automation scope is not evidenced as complete. |
-| Letters, email, and print | Production contains A4/PDF/editor updates; nested-list conversion in this release | The rich editor and A4/PDF flows exist. Plain-text conversion now keeps nested decimal, alphabetic, Roman, and bullet markers. Rich formatting through edit, save, preview, and send still needs visual verification. |
+| Letters, email, and print | Deployed; visual workflow verification pending | The rich editor and A4/PDF flows exist. Plain-text conversion now keeps nested decimal, alphabetic, Roman, and bullet markers. Rich formatting through edit, save, preview, and send still needs visual verification. |
 | Cross-module CRUD audit | In progress | The application has 61 workspace route paths. Invoice listing already uses search/status filtering, pagination, and record dialogs. A complete entity-by-entity CRUD/RBAC/RLS/mobile audit remains to be recorded. |
 
 ## Completed in this increment
@@ -58,19 +58,21 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 
 - All three migrations were applied to production on 2026-12-07 and recorded in Supabase migration history.
 - Read-only verification confirms both finance RPCs exist; `anon` cannot execute them or publish payroll, and `authenticated` can execute them. No financial rows were changed.
-- App changes are committed locally; GitHub push and Vercel production build are pending.
+- GitHub `main` is at commit `1025aa09d8b56501b8c3c933c335e04b05f61bdf`. Vercel deployment `dpl_3yxY1Pe3B57W57CJR4jazuPZPFmp` is `READY` and assigned to `betanor.et`.
+- `https://betanor.et` returned HTTP 200 after the deployment. No financial rows were changed during release.
 
 ## Verification
 
 - `pnpm lint`: passed with 7 existing `<img>` optimization warnings and no errors.
 - `pnpm exec tsc --noEmit`: passed after the latest changes.
 - `git diff --check`: passed after the latest changes.
-- `pnpm build`: the local build was blocked before app compilation because the installed `@next/swc-darwin-arm64` binary has a macOS code-signature Team ID mismatch; Vercel's production build will be the release build check.
+- Vercel production build: passed on commit `1025aa0`; Next.js compiled successfully, TypeScript completed, and all 36 static pages generated.
+- `pnpm build`: the local build remains blocked before app compilation because the installed `@next/swc-darwin-arm64` binary has a macOS code-signature Team ID mismatch.
 - No automated test script is defined in `package.json`. The RPCs and execute grants are verified; finance/payroll role-based workflow checks remain pending. No test invoices or journal records were created in production.
 
 ## Next safe work
 
-1. Confirm the Vercel production build completes and the `betanor.et` deployment serves the release; then verify finance workflows with authorized roles without creating test financial records.
+1. Verify journal and receipt workflows with authorized finance roles without creating test financial records.
 2. Verify rich email/letter formatting visually through edit, save, preview, and send; inspect generated A4 PDF and Word output, including nested lists. Complete any remaining layout and signature/stamp audit against Section 7.
 3. Continue the CRUD/RBAC/RLS/responsiveness audit by business entity and inspect the remaining Supabase findings before proposing policy changes.
 4. Obtain finance approval for chart-of-account structure, opening balances, historical mappings, and reporting definitions before extending the accounting model; obtain provider/credential approval before external integrations.
