@@ -22,7 +22,7 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 | Area | Classification | Evidence / remaining work |
 |---|---|---|
 | Finance operations | Partially implemented | Dashboard, invoices/receipts, expenses, budgets, VAT and withholding are present. Accounting schema/UI exists, but the live chart and journal are empty. Master-spec reporting and approved account mappings are unavailable. |
-| Manual journal save | Deployed; role-based workflow verification pending | The old draft editor used separate header/delete/insert requests. The update supports multiple balanced lines and saves them atomically through a permission-checked RPC. |
+| Manual journal and ledger | Database controls deployed; UI release in progress | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are being released. |
 | Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Workflow/RBAC behavior still needs staging verification. |
 | Invoice receipts | Deployed; role-based workflow verification pending | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. |
 | Tenders | Partially implemented | Existing tender register, checklist, guarantee records, linked letter/task workflows, and immutable submission are documented. Authorized external discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
@@ -72,7 +72,34 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 
 ## Next safe work
 
-1. Verify journal and receipt workflows with authorized finance roles without creating test financial records.
-2. Verify rich email/letter formatting visually through edit, save, preview, and send; inspect generated A4 PDF and Word output, including nested lists. Complete any remaining layout and signature/stamp audit against Section 7.
-3. Continue the CRUD/RBAC/RLS/responsiveness audit by business entity and inspect the remaining Supabase findings before proposing policy changes.
-4. Obtain finance approval for chart-of-account structure, opening balances, historical mappings, and reporting definitions before extending the accounting model; obtain provider/credential approval before external integrations.
+1. Release and verify the current finance UI changes against the live database, without creating test financial records.
+2. Continue the remaining module CRUD/RBAC/RLS/responsiveness audit, starting with tenders and communications.
+3. Verify rich email/letter formatting visually through edit, save, preview, and send; inspect generated A4 PDF and Word output, including nested lists. Check the electronic signature/stamp trail.
+4. Keep chart-of-account structure, opening balances, historical mappings, and accounting-report definitions configurable until finance policy is confirmed. No historical financial rows were changed.
+
+## Finance workflow increment (2026-12-07)
+
+- Added server-side search, date/status filtering, pagination, separate record detail expansion, and account movement lookup to the journal register.
+- Added chart-of-account update and unused-account delete actions; accounts referenced by journal lines are preserved. Destructive draft/account actions require an in-app confirmation.
+- Added expense draft create, update, submit, view, delete, review, and supplier-withholding evidence actions. Expense approval plus its audit record now commits atomically.
+- Added budget draft create, update, delete, review, and approve actions. Budget and expense management actions derive workspace/permission from the signed-in session instead of hidden form fields.
+- Fixed fiscal-year budget calculations to use the workspace-configured start month/day, clamp the configured day to each month, and aggregate approved spend in Postgres for that period.
+- Corrected the Finance dashboard to show fiscal-year approved spend, fiscal-year supplier withholding, approved budget baseline, and the configured start day; the prior all-time spend value was being compared with a fiscal-year plan.
+- Added database column grants and permission-checked RPCs so direct table updates cannot post journals, approve budgets, change expense decisions, or submit expense drafts. Account/expense/budget deletions are limited to unused or draft records. No historical or posted finance records were edited.
+- Applied the migrations to production Supabase. Verification confirms anonymous execution is denied, authenticated execution is granted for the protected workflows, and authenticated direct status-column updates are denied.
+
+### Finance files in this increment
+
+- `src/app/workspace/finance/ledger/page.tsx`
+- `src/app/workspace/finance/page.tsx`
+- `src/app/workspace/expenses/page.tsx`
+- `src/app/workspace/budgets/page.tsx`
+- `src/components/ui/confirm-action-button.tsx`
+- `supabase/migrations/20261207104521_finance_approval_and_register_controls.sql`
+- `supabase/migrations/20261207104833_finance_dashboard_fiscal_periods.sql`
+
+### Finance release status
+
+- Supabase recorded `finance_approval_and_register_controls` at `20261207104521` and `finance_dashboard_fiscal_periods` at `20261207104833`; local filenames now match those versions.
+- The Supabase security/performance advisor still reports existing broad workspace warnings, including legacy public/authenticated SECURITY DEFINER routines and multiple permissive policies. The new finance mutation RPCs are callable only by `authenticated`, verify `auth.uid()` and the finance permission, and are not available to `anon`.
+- Application lint and TypeScript checks pass. The finance UI code has not yet been pushed/deployed at the time of this tracker update.
