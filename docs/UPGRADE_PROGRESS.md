@@ -23,8 +23,8 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 |---|---|---|
 | Finance operations | Partially implemented | Dashboard, invoices/receipts, expenses, budgets, VAT and withholding are present. Accounting schema/UI exists, but the live chart and journal are empty. Master-spec reporting and approved account mappings are unavailable. |
 | Manual journal and ledger | Deployed | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are live. |
-| Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Workflow/RBAC behavior still needs staging verification. |
-| Invoice receipts | Deployed; role-based workflow verification pending | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. |
+| Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Live workflow and role checks have not yet been exercised with finance users. |
+| Invoice receipts | Deployed; RPC grants verified | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. Role-based workflow has not yet been exercised with finance users. |
 | Tenders | In progress | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. This increment adds whole-register server search/status filtering, accurate workspace totals, validation, and guarantee update/cancel controls. External discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
 | Support / RTSL | Partially implemented | Ticket intake, assignment/status workflows, customer portal, activity, and RLS are present. Register search, validated status filters, filter-preserving pagination, and permission-aligned module navigation are now implemented. CRUD management for contracts, assets, schedules, and lifecycle records still needs an entity-level audit. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, chats, mailbox, and correspondence routes exist. The full requested channel/call/email automation scope is not evidenced as complete. |
@@ -69,7 +69,7 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - `git diff --check`: passed after the latest changes.
 - Vercel production build: passed on commit `1025aa0`; Next.js compiled successfully, TypeScript completed, and all 36 static pages generated.
 - `pnpm build`: the local build remains blocked before app compilation because the installed `@next/swc-darwin-arm64` binary has a macOS code-signature Team ID mismatch.
-- No automated test script is defined in `package.json`. The RPCs and execute grants are verified; finance/payroll role-based workflow checks remain pending. No test invoices or journal records were created in production.
+- No automated test script is defined in `package.json`. The RPCs and execute grants are verified; finance/payroll role-based workflows have not been exercised with production users. No test invoices or journal records were created in production.
 
 ## Next safe work
 
@@ -136,7 +136,7 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - Added the SIL Open Font License text beside the bundled Noto Sans Ethiopic font. The upstream metadata identifies the font as supporting Amharic and licensing it under OFL; the license permits embedding and redistribution when bundled with its notice.
 - No Supabase migration or production business-record change was needed.
 - pnpm exec tsc --noEmit passes; pnpm lint has no errors and reports the same seven existing img optimization warnings. git diff --check passes.
-- Release state: awaiting this increment's push and Vercel production build.
+- Release state: commit 4bbbfeda2ec1121bd8860c0d2d5a93f842d8eb68 is live on Vercel production deployment dpl_BSZp8tJifdvXXaqnUYzRuPFhh6g9, state READY, with the betanor.et alias. Vercel compiled the application, completed TypeScript, and generated all 36 static pages. The domain and bundled Noto font both returned HTTP 200. No production business records or Supabase schema were changed.
 
 ### Files changed in this increment
 
