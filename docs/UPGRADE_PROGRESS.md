@@ -147,6 +147,7 @@ Updated: 2026-12-07 (Africa/Addis_Ababa)
 - Applied `20261207121216_support_management_context_reads` to Supabase production. Policy verification confirms the two SELECT policies exist; no support, CRM, project, or financial business rows were changed.
 - `pnpm exec tsc --noEmit` passes. `pnpm lint` has no errors and retains the same seven existing image optimization warnings. `git diff --check` passes.
 - The full multi-module CRUD/RBAC/RLS/mobile audit remains underway; this increment covers the specified support registers only.
+- Release state: commit `063a8745dedcbe05d1898e255d60e367ccca9dc5` is live on Vercel production deployment `dpl_3NrV1jWvJawTLFo8LivrKxN7ihUo`, state `READY`, assigned to `betanor.et`. The home page returned HTTP 200 and the signed-out support register returned HTTP 307 to `/login`. No support, CRM, project, or financial business rows were changed.
 
 ### Files changed in this increment
 
