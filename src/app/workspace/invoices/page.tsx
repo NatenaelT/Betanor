@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,17 @@ function readInvoiceForm(data: FormData) {
       updated_at: new Date().toISOString(),
     },
   };
+}
+
+function ethiopiaToday() {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Africa/Addis_Ababa",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((value) => value.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 async function createInvoice(data: FormData) {
@@ -146,37 +158,68 @@ async function recordPayment(invoiceId: string, data: FormData) {
   "use server";
   const supabase = await createClient();
   const access = await resolveWorkspace(supabase);
-  const cashAmount = Number(data.get("amount") ?? 0);
-  const withholdingBase = Number(data.get("withholdingBase") ?? 0);
-  const withholdingRate = Number(data.get("withholdingRate") ?? 0);
-  const withholdingAmount = Math.round(withholdingBase * withholdingRate) / 100;
+  const returnTo = safeInvoiceReturnPath(data.get("returnTo"));
+  const cashAmount = String(data.get("amount") ?? "").trim() || "0";
+  const withholdingBase = String(data.get("withholdingBase") ?? "").trim() || "0";
+  const withholdingRate = String(data.get("withholdingRate") ?? "").trim() || "0";
+  const receivedOn = String(data.get("receivedOn") ?? "") || ethiopiaToday();
+  const certificateDate = String(data.get("withholdingCertificateDate") ?? "") || null;
   const certificate = String(data.get("withholdingCertificate") ?? "").trim();
+  const paymentMethod = String(data.get("method") ?? "").trim();
+  const reference = String(data.get("reference") ?? "").trim();
 
-  if (!access.workspaceId || !access.permissions.has("finance.create") || !Number.isFinite(cashAmount) || cashAmount < 0 || !Number.isFinite(withholdingBase) || withholdingBase < 0 || !Number.isFinite(withholdingRate) || withholdingRate < 0 || withholdingRate > 100 || cashAmount + withholdingAmount <= 0) return;
-  const { data: invoice } = await supabase.from("invoices").select("id,total_amount").eq("id", invoiceId).eq("workspace_id", access.workspaceId).maybeSingle();
-  if (!invoice) return;
-  const { data: priorPayments } = await supabase.from("payments").select("amount,withholding_amount").eq("invoice_id", invoiceId);
-  const settled = (priorPayments ?? []).reduce((sum, payment) => sum + Number(payment.amount ?? 0) + Number(payment.withholding_amount ?? 0), 0);
-  if (cashAmount + withholdingAmount > Number(invoice.total_amount) - settled + 0.01) return;
+  const moneyPattern = /^\d{1,12}(?:\.\d{1,2})?$/;
+  const ratePattern = /^\d{1,3}(?:\.\d{1,4})?$/;
+  if (!access.workspaceId || !access.permissions.has("finance.create")) return;
+  if (!moneyPattern.test(cashAmount) || !moneyPattern.test(withholdingBase) || !ratePattern.test(withholdingRate)
+    || Number(withholdingRate) > 100 || !/^\d{4}-\d{2}-\d{2}$/.test(receivedOn)
+    || (certificateDate && !/^\d{4}-\d{2}-\d{2}$/.test(certificateDate))
+    || certificate.length > 160 || paymentMethod.length > 80 || reference.length > 160) {
+    redirect(withReceiptResult(returnTo, "invalid"));
+  }
 
-  const { error } = await supabase.from("payments").insert({
-    invoice_id: invoiceId,
-    received_on: String(data.get("receivedOn") ?? "") || new Date().toISOString().slice(0, 10),
-    amount: cashAmount,
-    withholding_base_amount: withholdingBase,
-    withholding_rate: withholdingRate,
-    withholding_amount: withholdingAmount,
-    withholding_certificate_number: certificate || null,
-    withholding_certificate_date: String(data.get("withholdingCertificateDate") ?? "") || null,
-    currency_code: "ETB",
-    method: String(data.get("method") ?? "").trim() || null,
-    reference: String(data.get("reference") ?? "").trim() || null,
+  const { error } = await supabase.rpc("finance_record_invoice_payment", {
+    p_workspace_id: access.workspaceId,
+    p_invoice_id: invoiceId,
+    p_received_on: receivedOn,
+    p_cash_amount: cashAmount,
+    p_withholding_base: withholdingBase,
+    p_withholding_rate: withholdingRate,
+    p_certificate_number: certificate || null,
+    p_certificate_date: certificateDate,
+    p_method: paymentMethod || null,
+    p_reference: reference || null,
   });
-  if (!error) { revalidatePath("/workspace/invoices"); revalidatePath("/workspace/finance"); }
+  if (error) {
+    const result = error.message.includes("outstanding balance") ? "balance" : error.code === "22023" ? "invalid" : "save";
+    redirect(withReceiptResult(returnTo, result));
+  }
+  revalidatePath("/workspace/invoices");
+  revalidatePath("/workspace/finance");
+  redirect(withReceiptResult(returnTo, "saved"));
 }
 
 function stringParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+}
+
+function safeInvoiceReturnPath(value: FormDataEntryValue | null) {
+  const raw = typeof value === "string" ? value : "";
+  const [path, query = ""] = raw.split("?", 2);
+  if (path !== "/workspace/invoices") return "/workspace/invoices";
+  const requested = new URLSearchParams(query);
+  const safe = new URLSearchParams();
+  const search = requested.get("q")?.slice(0, 120);
+  const status = requested.get("status") ?? "";
+  const page = requested.get("page") ?? "";
+  if (search) safe.set("q", search);
+  if (statuses.includes(status as (typeof statuses)[number])) safe.set("status", status);
+  if (/^[1-9]\d{0,5}$/.test(page)) safe.set("page", page);
+  return `${path}${safe.size ? `?${safe.toString()}` : ""}`;
+}
+
+function withReceiptResult(path: string, result: string) {
+  return `${path}${path.includes("?") ? "&" : "?"}receipt=${encodeURIComponent(result)}`;
 }
 
 function InvoiceForm({
@@ -235,10 +278,20 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/workspa
   const status = statuses.find((value) => value === rawStatus) ?? "";
   const requestedPage = Number.parseInt(stringParam(params.page), 10);
   const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const receiptResult = stringParam(params.receipt);
   const supabase = await createClient();
   const { workspaceId, workspace, permissions } = await resolveWorkspace(supabase);
   const canCreate = permissions.has("finance.create");
   const canApprove = permissions.has("finance.approve");
+  const receiptMessage = receiptResult === "saved"
+    ? "Receipt recorded against the invoice balance."
+    : receiptResult === "balance"
+      ? "Receipt not recorded. Cash received plus withholding is greater than the outstanding invoice balance."
+      : receiptResult === "invalid"
+        ? "Check the receipt date, amount, withholding rate, and reference fields. No receipt was saved."
+        : receiptResult === "save"
+          ? "Receipt not saved. Confirm you still have finance access and the invoice is awaiting payment, then try again."
+          : null;
 
   const [customersResult, projectsResult, invoiceResult] = workspaceId
     ? await Promise.all([
@@ -264,10 +317,13 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/workspa
   const filterParams = new URLSearchParams();
   if (query) filterParams.set("q", query);
   if (status) filterParams.set("status", status);
+  filterParams.set("page", String(page));
   const filterSuffix = filterParams.toString();
+  const returnTo = `/workspace/invoices?${filterSuffix}`;
 
   return <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
     <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><p className="text-sm font-semibold tracking-[0.14em] text-[var(--betanor-blue)] uppercase">Finance · receivables</p><h1 className="mt-3 text-3xl font-semibold tracking-tight text-[var(--betanor-navy)]">Issue, evidence, collect.</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--betanor-muted)]">Create a controlled ETB invoice linked to the customer and delivery project, preserve VAT/TIN evidence, then record bank or cash receipts against the outstanding balance.</p></div><Link href="/workspace/finance" className="text-sm font-semibold text-[var(--betanor-blue)] hover:underline">← Finance overview</Link></div>
+    {receiptMessage ? <p role={receiptResult === "saved" ? "status" : "alert"} className={`mt-5 rounded-lg border px-4 py-3 text-sm ${receiptResult === "saved" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>{receiptMessage}</p> : null}
     {!workspaceId ? <Card className="mt-8 p-6">Finance access is required.</Card> : <>
       <div className="mt-8 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4">
         <Card className="min-w-0 p-4 sm:p-5"><p className="text-xs font-semibold tracking-wide text-[var(--betanor-muted)] uppercase">Invoiced · this page</p><p className="mt-2 break-words text-xl font-semibold tabular-nums text-[var(--betanor-navy)] sm:text-2xl">{formatEtb(pageInvoiced)}</p><p className="mt-1 text-xs text-[var(--betanor-muted)]">{invoices.length} of {totalInvoices} matching invoices</p></Card>
@@ -293,7 +349,7 @@ export default async function InvoicesPage({ searchParams }: PageProps<"/workspa
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold text-[var(--betanor-navy)]">{invoice.invoice_number}</p><Badge tone={financeTone(invoice.status)}>{titleCase(invoice.status)}</Badge></div><p className="mt-1 text-xs text-[var(--betanor-muted)]">{customer?.name || "Customer pending"}{project?.name ? ` · ${project.name}` : ""} · Issued {invoice.issued_on}{invoice.due_on ? ` · Due ${invoice.due_on}` : ""}</p>{line?.description ? <p className="mt-1 text-sm text-[var(--betanor-text)]">{line.description}</p> : null}<p className="mt-2 text-xs text-[var(--betanor-muted)]">Subtotal {formatEtb(invoice.subtotal)} · VAT {invoice.vat_rate}% ({formatEtb(invoice.tax_amount)}) · {invoice.tax_inclusive ? "VAT inclusive" : "VAT exclusive"}</p>
               {payments.map((payment, index) => <p key={`${payment.received_on}-${index}`} className="mt-2 text-xs text-[var(--betanor-muted)]">Receipt {payment.received_on}: cash {formatEtb(payment.amount)}{Number(payment.withholding_amount) > 0 ? ` · withheld ${formatEtb(payment.withholding_amount)} at ${payment.withholding_rate}% · certificate ${payment.withholding_certificate_number || "pending"}${payment.withholding_certificate_date ? ` (${payment.withholding_certificate_date})` : ""}` : ""}{payment.method ? ` · ${payment.method}` : ""}{payment.reference ? ` · Ref ${payment.reference}` : ""}</p>)}
             </div><div className="flex flex-wrap items-center gap-3 lg:justify-end"><div className="text-left lg:text-right"><p className="text-lg font-semibold text-[var(--betanor-navy)]">{formatEtb(invoice.total_amount)}</p><p className="text-[10px] text-[var(--betanor-muted)]">{formatEtb(balance)} outstanding</p></div><InvoiceDialogActions invoice={{id:invoice.id,invoiceNumber:invoice.invoice_number,status:invoice.status,issuedOn:invoice.issued_on,dueOn:invoice.due_on,description:line?.description ?? "",customerName:customer?.name ?? null,customerId:invoice.customer_id,customerTin:invoice.customer_tin ?? customer?.tin ?? null,customerVat:invoice.customer_vat_registration_number ?? customer?.vat_registration_number ?? null,projectName:project?.name ?? null,projectId:invoice.project_id,subtotal:Number(invoice.subtotal ?? 0),vatRate:Number(invoice.vat_rate ?? 0),taxAmount:Number(invoice.tax_amount ?? 0),taxInclusive:Boolean(invoice.tax_inclusive),totalAmount:Number(invoice.total_amount ?? 0),outstanding:balance,supplierTin:invoice.supplier_tin,supplierVat:invoice.supplier_vat_registration_number,paymentTerms:invoice.payment_terms,placeOfSupply:invoice.place_of_supply,receipts:payments.map((payment)=>({receivedOn:payment.received_on,amount:Number(payment.amount ?? 0),method:payment.method,reference:payment.reference,withholdingAmount:Number(payment.withholding_amount ?? 0),withholdingRate:Number(payment.withholding_rate ?? 0),certificateNumber:payment.withholding_certificate_number,certificateDate:payment.withholding_certificate_date}))}} customers={(customersResult.data ?? []).map((customer)=>({id:customer.id,name:customer.name}))} projects={(projectsResult.data ?? []).map((item)=>({id:item.id,name:item.name,code:item.project_code}))} workspace={{name:workspace?.name,legalName:workspace?.legal_name,address:workspace?.registered_address,tin:workspace?.tin,vat:workspace?.vat_registration_number}} canManage={canCreate} updateAction={updateInvoice.bind(null,invoice.id)} deleteAction={deleteInvoice.bind(null,invoice.id)}/>{canCreate && invoice.status === "draft" ? <form action={submitInvoice.bind(null, invoice.id)}><Button size="sm" type="submit">Submit</Button></form> : null}{canApprove && (invoice.status === "submitted" || invoice.status === "in_review") ? <form action={approveInvoice.bind(null, invoice.id)}><Button size="sm" type="submit">Approve</Button></form> : null}</div></div>
-            {canCreate && balance > 0 ? <details className="mt-4 rounded-lg bg-slate-50 p-4"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-[var(--betanor-navy)]"><span>Record receipt</span><span className="text-xs font-normal text-[var(--betanor-muted)]">{payments.length} receipt{payments.length === 1 ? "" : "s"} · {formatEtb(balance)} remaining</span></summary><p className="mt-3 text-xs leading-5 text-[var(--betanor-muted)]">Add one or more partial receipts. Cash received plus withholding in each entry cannot exceed the remaining invoice amount.</p><form action={recordPayment.bind(null, invoice.id)} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><FieldLabel htmlFor={`receipt-cash-${invoice.id}`}>Cash received (ETB)</FieldLabel><Input id={`receipt-cash-${invoice.id}`} min="0" name="amount" placeholder="0.00" step="0.01" type="number"/></div><div><FieldLabel htmlFor={`receipt-date-${invoice.id}`}>Receipt date</FieldLabel><Input id={`receipt-date-${invoice.id}`} name="receivedOn" type="date"/></div><div><FieldLabel htmlFor={`receipt-method-${invoice.id}`}>Payment method</FieldLabel><Input id={`receipt-method-${invoice.id}`} name="method" placeholder="Bank transfer or cash"/></div><div><FieldLabel htmlFor={`receipt-reference-${invoice.id}`}>Bank reference</FieldLabel><Input id={`receipt-reference-${invoice.id}`} name="reference" placeholder="Bank slip / reference"/></div><div><FieldLabel htmlFor={`receipt-wht-base-${invoice.id}`}>Withholding base (ETB)</FieldLabel><Input id={`receipt-wht-base-${invoice.id}`} min="0" name="withholdingBase" placeholder="0.00" step="0.01" type="number"/></div><div><FieldLabel htmlFor={`receipt-wht-rate-${invoice.id}`}>Withholding rate (%)</FieldLabel><Input id={`receipt-wht-rate-${invoice.id}`} min="0" max="100" name="withholdingRate" placeholder="0" step="0.01" type="number"/></div><div><FieldLabel htmlFor={`receipt-wht-cert-${invoice.id}`}>Withholding certificate no.</FieldLabel><Input id={`receipt-wht-cert-${invoice.id}`} name="withholdingCertificate" placeholder="Certificate number"/></div><div><FieldLabel htmlFor={`receipt-wht-date-${invoice.id}`}>Certificate date</FieldLabel><Input id={`receipt-wht-date-${invoice.id}`} name="withholdingCertificateDate" type="date"/></div><p className="self-center text-xs text-[var(--betanor-muted)]">Withheld amount = taxable base × rate. Keep the certificate for reconciliation.</p><div className="flex items-center justify-end"><Button size="sm" type="submit">Save receipt</Button></div></form></details> : null}
+            {canCreate && ["submitted", "in_review", "approved"].includes(invoice.status) && balance > 0 ? <details className="mt-4 rounded-lg bg-slate-50 p-4"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-[var(--betanor-navy)]"><span>Record receipt</span><span className="text-xs font-normal text-[var(--betanor-muted)]">{payments.length} receipt{payments.length === 1 ? "" : "s"} · {formatEtb(balance)} remaining</span></summary><p className="mt-3 text-xs leading-5 text-[var(--betanor-muted)]">Add one or more partial receipts. Cash received plus withholding in each entry cannot exceed the remaining invoice amount.</p><form action={recordPayment.bind(null, invoice.id)} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><input type="hidden" name="returnTo" value={returnTo}/><div><FieldLabel htmlFor={`receipt-cash-${invoice.id}`}>Cash received (ETB)</FieldLabel><Input id={`receipt-cash-${invoice.id}`} min="0" name="amount" placeholder="0.00" step="0.01" type="number"/></div><div><FieldLabel htmlFor={`receipt-date-${invoice.id}`}>Receipt date</FieldLabel><Input id={`receipt-date-${invoice.id}`} defaultValue={ethiopiaToday()} name="receivedOn" type="date"/></div><div><FieldLabel htmlFor={`receipt-method-${invoice.id}`}>Payment method</FieldLabel><Input id={`receipt-method-${invoice.id}`} name="method" placeholder="Bank transfer or cash"/></div><div><FieldLabel htmlFor={`receipt-reference-${invoice.id}`}>Bank reference</FieldLabel><Input id={`receipt-reference-${invoice.id}`} name="reference" placeholder="Bank slip / reference"/></div><div><FieldLabel htmlFor={`receipt-wht-base-${invoice.id}`}>Withholding base (ETB)</FieldLabel><Input id={`receipt-wht-base-${invoice.id}`} min="0" name="withholdingBase" placeholder="0.00" step="0.01" type="number"/></div><div><FieldLabel htmlFor={`receipt-wht-rate-${invoice.id}`}>Withholding rate (%)</FieldLabel><Input id={`receipt-wht-rate-${invoice.id}`} min="0" max="100" name="withholdingRate" placeholder="0" step="0.01" type="number"/></div><div><FieldLabel htmlFor={`receipt-wht-cert-${invoice.id}`}>Withholding certificate no.</FieldLabel><Input id={`receipt-wht-cert-${invoice.id}`} name="withholdingCertificate" placeholder="Certificate number"/></div><div><FieldLabel htmlFor={`receipt-wht-date-${invoice.id}`}>Certificate date</FieldLabel><Input id={`receipt-wht-date-${invoice.id}`} name="withholdingCertificateDate" type="date"/></div><p className="self-center text-xs text-[var(--betanor-muted)]">Withheld amount = taxable base × rate. Keep the certificate for reconciliation.</p><div className="flex items-center justify-end"><Button size="sm" type="submit">Save receipt</Button></div></form></details> : null}
           </div>;
         })}</div> : <p className="px-5 py-10 text-sm text-[var(--betanor-muted)]">No invoices match this view.</p>}
         {totalInvoices > 0 ? <div className="flex flex-col items-center justify-between gap-3 border-t border-[var(--betanor-border)] px-5 py-4 text-sm sm:flex-row"><p className="text-xs text-[var(--betanor-muted)]">Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalInvoices)} of {totalInvoices} invoices</p><div className="flex gap-2">{page > 1 ? <Link className="rounded-lg border border-[var(--betanor-border)] px-3 py-2 font-semibold text-[var(--betanor-text)]" href={`/workspace/invoices?${filterSuffix ? `${filterSuffix}&` : ""}page=${page - 1}`}>Previous</Link> : null}<span className="self-center text-xs text-[var(--betanor-muted)]">Page {Math.min(page, totalPages)} of {totalPages}</span>{page < totalPages ? <Link className="rounded-lg border border-[var(--betanor-border)] px-3 py-2 font-semibold text-[var(--betanor-text)]" href={`/workspace/invoices?${filterSuffix ? `${filterSuffix}&` : ""}page=${page + 1}`}>Next</Link> : null}</div></div> : null}

@@ -86,16 +86,97 @@ export function sanitizeLetterHtml(input: unknown) {
   }).replace(/<\s*\/\s*([a-z0-9]+)\s*>/gi, (full, rawTag: string) => ALLOWED_TAGS.has(rawTag.toLowerCase()) ? `</${rawTag.toLowerCase()}>` : "");
 }
 
+function decodeHtmlEntities(value: string) {
+  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", bull: "•", middot: "·" };
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
+    if (code[0] === "#") {
+      const hex = code[1]?.toLowerCase() === "x";
+      const point = Number.parseInt(code.slice(hex ? 2 : 1), hex ? 16 : 10);
+      return Number.isFinite(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
+    }
+    return named[code.toLowerCase()] ?? entity;
+  });
+}
+
+type TextList = { tag: "ol" | "ul"; style: string; next: number };
+
+function listStyleFromAttributes(attributes: string, tag: "ol" | "ul") {
+  const style = /\bstyle="([^"]*)"/i.exec(attributes)?.[1] ?? "";
+  const cssType = /(?:^|;)\s*list-style-type\s*:\s*([a-z-]+)/i.exec(style)?.[1]?.toLowerCase();
+  if (cssType) return cssType;
+  const type = /\btype="([^"]+)"/i.exec(attributes)?.[1];
+  const typeStyles: Record<string, string> = { "1": "decimal", a: "lower-alpha", A: "upper-alpha", i: "lower-roman", I: "upper-roman", disc: "disc", circle: "circle", square: "square" };
+  return type ? typeStyles[type] ?? typeStyles[type.toLowerCase()] ?? (tag === "ol" ? "decimal" : "disc") : tag === "ol" ? "decimal" : "disc";
+}
+
+function alphaNumber(number: number, uppercase: boolean) {
+  if (number < 1) return `${number}`;
+  let value = "";
+  for (let current = number; current > 0; current = Math.floor((current - 1) / 26)) value = String.fromCharCode((uppercase ? 65 : 97) + ((current - 1) % 26)) + value;
+  return value;
+}
+
+function romanNumber(number: number, uppercase: boolean) {
+  if (number < 1 || number > 3999) return `${number}`;
+  let remaining = number;
+  let value = "";
+  for (const [amount, numeral] of [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]] as const) {
+    while (remaining >= amount) { value += numeral; remaining -= amount; }
+  }
+  return uppercase ? value : value.toLowerCase();
+}
+
+function listMarker(list: TextList) {
+  if (list.tag === "ul") return "•";
+  const number = list.next++;
+  if (list.style === "lower-alpha") return `${alphaNumber(number, false)}.`;
+  if (list.style === "upper-alpha") return `${alphaNumber(number, true)}.`;
+  if (list.style === "lower-roman") return `${romanNumber(number, false)}.`;
+  if (list.style === "upper-roman") return `${romanNumber(number, true)}.`;
+  return `${number}.`;
+}
+
+/** Converts sanitized editor HTML to a readable plain-text alternative, preserving nested list numbering. */
 export function letterHtmlToText(input: unknown) {
-  return sanitizeLetterHtml(input)
-    .replace(/<ol\b([^>]*)>([\s\S]*?)<\/ol>/gi, (_all, attrs: string, items: string) => {
-      let number = Number(/\bstart="(\d+)"/i.exec(attrs)?.[1] || 1);
-      return items.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_item, content: string) => `${number++}. ${content}\n`);
-    })
-    .replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_all, items: string) => items.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_item, content: string) => `• ${content}\n`))
-    .replace(/<\s*(br|\/p|\/div|\/li|\/tr|\/h[1-3])\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/&#39;/g, "'").replace(/&quot;/gi, '"')
-    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  const html = sanitizeLetterHtml(input);
+  const tokens = html.match(/<[^>]*>|[^<]+/g) ?? [];
+  const lists: TextList[] = [];
+  let output = "";
+  const newline = () => { if (output && !output.endsWith("\n")) output += "\n"; };
+
+  for (const token of tokens) {
+    if (!token.startsWith("<")) {
+      output += decodeHtmlEntities(token).replace(/\s+/g, " ");
+      continue;
+    }
+
+    const match = /^<\s*(\/?)\s*([a-z0-9]+)\b([^>]*)>/i.exec(token);
+    if (!match) continue;
+    const closing = Boolean(match[1]);
+    const tag = match[2].toLowerCase();
+    const attributes = match[3];
+
+    if (tag === "br") { newline(); continue; }
+    if (tag === "hr") { newline(); output += "---"; newline(); continue; }
+    if (tag === "ol" || tag === "ul") {
+      if (closing) { lists.pop(); newline(); }
+      else { newline(); lists.push({ tag, style: listStyleFromAttributes(attributes, tag), next: Number(/\bstart="(\d+)"/i.exec(attributes)?.[1] || 1) }); }
+      continue;
+    }
+    if (tag === "li") {
+      if (closing) { newline(); continue; }
+      newline();
+      const list = lists.at(-1);
+      if (list) output += `${"  ".repeat(Math.max(0, lists.length - 1))}${listMarker(list)} `;
+      continue;
+    }
+    if (tag === "tr") { newline(); continue; }
+    if (tag === "td" || tag === "th") {
+      if (!closing && output && !/[\n\t ]$/.test(output)) output += "\t";
+      continue;
+    }
+    if (closing && ["p", "div", "pre", "blockquote", "tr", "h1", "h2", "h3"].includes(tag)) newline();
+  }
+
+  return output.replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
