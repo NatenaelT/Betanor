@@ -21,8 +21,8 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 
 | Area | Classification | Evidence / remaining work |
 |---|---|---|
-| Finance operations | Partially implemented | Dashboard, invoices/receipts, expenses, budgets, VAT and withholding are present. Accounting schema/UI exists, but the live chart and journal are empty. Master-spec reporting and approved account mappings are unavailable. |
-| Manual journal and ledger | Deployed | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are live. |
+| Finance operations | Expanded | Dashboard, invoices/receipts, expenses, budgets, VAT and withholding are present. Finance Managers can maintain finance policy. The production workspace has an editable 36-account starter chart; no journal entries or opening balances have been inserted. Approved statutory mappings and reports remain open. |
+| Manual journal and ledger | Deployed | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are live. The ledger starts with 36 editable operating accounts; the live journal remains empty. |
 | Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Live workflow and role checks have not yet been exercised with finance users. |
 | Invoice receipts | Deployed; RPC grants verified | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. Role-based workflow has not yet been exercised with finance users. |
 | Tenders | Implemented; source-reviewed | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. The register has server search/status filters, accurate workspace totals, validation, and guarantee update/cancel controls. Permanent deletion is now limited to attachment-free drafts in both UI/API and Supabase RLS/trigger; other tender history is retained. External discovery, paid integrations, and AI-assisted submission remain gated on provider/credential decisions. |
@@ -294,7 +294,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Restricted permanent deletion to tenders in `DRAFT` with no linked checklist attachment. The list and detail screens hide Delete for other statuses; the API returns HTTP 409 for non-drafts; Supabase RLS and a database trigger enforce the rule if a caller bypasses the UI/API.
 - Updated the in-app staff manual, workflow guide, database reference, and master specification. Non-draft records stay in history; staff can update them or mark them cancelled.
 - Applied Supabase migration version `20261208110352` (`tender_draft_only_delete_20261208111700`). Production verification confirmed the scoped `tender_delete` policy, the draft-only trigger function, and 3 existing tender rows. No tender or related business records were changed.
-- TypeScript passes; lint has zero errors and the seven existing image-optimization warnings. `git diff --check` passes. No automated tests were run. Production deployment is being completed from the pushed commit.
+- TypeScript passes; lint has zero errors and the seven existing image-optimization warnings. `git diff --check` passes. No automated tests were run. Commit `da997d0647f13adf31751e58c0c88bfdfdef48e2` is live on Vercel deployment `dpl_8NrsfTnen5wWbWEnT7auXxvyoaVP`, state `READY`, assigned to `betanor.et`; the home page returned HTTP 200 and signed-out `/workspace/tenders` redirected to `/login`.
 
 ### Files changed in this increment
 
@@ -304,6 +304,28 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `src/lib/help-content.ts`
 - `supabase/migrations/20261208111700_tender_draft_only_delete.sql`
 - `docs/WORKFLOWS.md`
+- `docs/DATABASE.md`
+- `docs/UPGRADE_PROGRESS.md`
+- `BETANOR_MASTER_SPECIFICATION.md`
+
+## Ethiopian finance policy and starter chart (2026-12-08)
+
+- Added a Finance settings page for Finance Managers and system settings administrators. It validates VAT, payment terms, real fiscal dates, and ETB approval thresholds; the admin settings area now links to the same finance-specific page.
+- Set Ethiopia's federal fiscal-year default to July 8 through July 7 and aligned the budget screen and staff guide. The reporting year remains configurable for entities with a different approved accounting period.
+- Added 36 editable starter accounts covering cash, receivables, VAT input/output, withholding receivable/payable, equity, income, and expenses. This is an operating template, not a statutory chart. No opening balances, journals, or historical transactions are seeded.
+- Added visible account create/update/delete/reactivate feedback. Existing database rules still block deletion when journal history references an account; staff can deactivate it instead.
+- Supabase migration `20261208114925` (`ethiopian_finance_defaults_and_starter_chart`) is applied. Read-only production verification confirms fiscal start 7/8, 36 starter accounts, zero journal entries, Finance Manager policy scope, and the existing delete-only-if-unused account policy. No invoice, payment, expense, budget, journal, or opening-balance rows were changed.
+- TypeScript passes; lint reports no errors and the seven existing image-optimization warnings; `git diff --check` passes. No automated tests were run. The application release is being pushed and deployed.
+
+### Files changed in this increment
+
+- `src/app/workspace/finance/settings/page.tsx`
+- `src/app/workspace/finance/page.tsx`
+- `src/app/workspace/finance/ledger/page.tsx`
+- `src/app/workspace/budgets/page.tsx`
+- `src/app/workspace/admin/settings/page.tsx`
+- `src/lib/help-content.ts`
+- `supabase/migrations/20261208114925_ethiopian_finance_defaults_and_starter_chart.sql`
 - `docs/DATABASE.md`
 - `docs/UPGRADE_PROGRESS.md`
 - `BETANOR_MASTER_SPECIFICATION.md`

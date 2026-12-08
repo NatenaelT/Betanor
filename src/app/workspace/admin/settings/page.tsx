@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-html-link-for-pages */
+import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -80,28 +81,18 @@ async function savePayrollSettings(data: FormData) {
   revalidatePath("/workspace/admin/settings"); revalidatePath("/workspace/payslips");
 }
 
-async function saveFinanceSettings(data: FormData) {
-  "use server";
-  const workspaceId = value(data, "workspaceId"); if (!workspaceId) return;
-  const supabase = await createClient(); const access = await resolveWorkspace(supabase);
-  if (!access.permissions.has("settings.manage") || access.workspaceId !== workspaceId) return;
-  await supabase.from("workspace_finance_settings").upsert({ workspace_id: workspaceId, default_vat_rate: Number(value(data, "vatRate") || 15), default_payment_terms_days: Number(value(data, "termsDays") || 30), fiscal_year_start_month: Number(value(data, "fiscalMonth") || 7), fiscal_year_start_day: Number(value(data, "fiscalDay") || 1), expense_approval_threshold: Number(value(data, "expenseThreshold") || 0), invoice_approval_threshold: Number(value(data, "invoiceThreshold") || 0) }, { onConflict: "workspace_id" });
-  revalidatePath("/workspace/admin/settings"); revalidatePath("/workspace/finance"); revalidatePath("/workspace/invoices");
-}
-
 export default async function AdminSettingsPage() {
   const supabase = await createClient(); const access = await resolveWorkspace(supabase);
   if (!access.permissions.has("settings.manage")) redirect("/workspace");
   const workspace = access.workspace; const workspaceId = access.workspaceId;
-  const [{ data: letterSettings }, { data: signatories }, { data: payrollSettings }, { data: financeSettings }, { data: profiles }, { data: navigationRow }] = workspaceId ? await Promise.all([
+  const [{ data: letterSettings }, { data: signatories }, { data: payrollSettings }, { data: profiles }, { data: navigationRow }] = workspaceId ? await Promise.all([
     supabase.from("workspace_letter_settings").select("*").eq("workspace_id", workspaceId).maybeSingle(),
     supabase.from("letter_signatories").select("id,display_name,title,registration_number,profile_id,is_active,signature_path,stamp_path").eq("workspace_id", workspaceId).order("display_name"),
     supabase.from("workspace_payroll_settings").select("*").eq("workspace_id", workspaceId).maybeSingle(),
-    supabase.from("workspace_finance_settings").select("*").eq("workspace_id", workspaceId).maybeSingle(),
     supabase.from("profiles").select("id,full_name,job_title").eq("workspace_id", workspaceId).eq("is_active", true).order("full_name"),
     supabase.from("workspace_navigation_settings").select("staff_navigation,customer_navigation").eq("workspace_id", workspaceId).maybeSingle(),
-  ]) : [{ data: null }, { data: [] }, { data: null }, { data: null }, { data: [] }, { data: null }];
-  const letter = letterSettings ?? {}; const payroll = payrollSettings ?? {}; const finance = financeSettings ?? {};
+  ]) : [{ data: null }, { data: [] }, { data: null }, { data: [] }, { data: null }];
+  const letter = letterSettings ?? {}; const payroll = payrollSettings ?? {};
   const navigationSettings = normalizeNavigationSettings({ staff: navigationRow?.staff_navigation, customer: navigationRow?.customer_navigation });
   return (
     <main className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-10 lg:px-8">
@@ -215,17 +206,8 @@ export default async function AdminSettingsPage() {
 
           <SettingsAccordion title="Finance policy" description="VAT, payment terms, fiscal year, and approval thresholds.">
             <Card className="p-4 sm:p-6">
-              <p className="text-sm text-[var(--betanor-muted)]">Ethiopian VAT, payment terms, fiscal year, and approval thresholds used across finance screens.</p>
-              <form action={saveFinanceSettings} className="mt-5 grid gap-4 sm:grid-cols-2">
-                <input type="hidden" name="workspaceId" value={workspaceId} />
-                <div><FieldLabel required htmlFor="default-vat">Default VAT rate (%)</FieldLabel><Input id="default-vat" name="vatRate" type="number" min="0" max="100" step="0.01" defaultValue={finance.default_vat_rate ?? 15} required /></div>
-                <div><FieldLabel required htmlFor="terms-days">Default payment terms (days)</FieldLabel><Input id="terms-days" name="termsDays" type="number" min="0" max="365" defaultValue={finance.default_payment_terms_days ?? 30} required /></div>
-                <div><FieldLabel required htmlFor="fiscal-month">Fiscal year start month</FieldLabel><Input id="fiscal-month" name="fiscalMonth" type="number" min="1" max="12" defaultValue={finance.fiscal_year_start_month ?? 7} required /></div>
-                <div><FieldLabel required htmlFor="fiscal-day">Fiscal year start day</FieldLabel><Input id="fiscal-day" name="fiscalDay" type="number" min="1" max="31" defaultValue={finance.fiscal_year_start_day ?? 1} required /></div>
-                <div><FieldLabel htmlFor="expense-threshold">Expense approval threshold (ETB)</FieldLabel><Input id="expense-threshold" name="expenseThreshold" type="number" min="0" step="0.01" defaultValue={finance.expense_approval_threshold ?? 0} /></div>
-                <div><FieldLabel htmlFor="invoice-threshold">Invoice approval threshold (ETB)</FieldLabel><Input id="invoice-threshold" name="invoiceThreshold" type="number" min="0" step="0.01" defaultValue={finance.invoice_approval_threshold ?? 0} /></div>
-                <div className="sm:col-span-2"><Button type="submit">Save finance policy</Button></div>
-              </form>
+              <p className="text-sm leading-6 text-[var(--betanor-muted)]">Finance policy has a dedicated settings page. Finance Managers can maintain the accounting year, invoice defaults, and approval thresholds without access to unrelated system configuration.</p>
+              <Link href="/workspace/finance/settings" className="mt-4 inline-flex rounded-lg bg-[var(--betanor-navy)] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--betanor-blue)]">Open finance settings</Link>
             </Card>
           </SettingsAccordion>
 
