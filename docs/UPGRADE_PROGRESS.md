@@ -29,7 +29,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 | Support / RTSL | Expanded; source-reviewed | Ticket intake, assignment/status workflows, customer portal, activity, and RLS are present. Register search, validated status filters, filter-preserving pagination, permission-aligned navigation, and record view/create/update/archive controls for support contracts, assets, scheduled visits, lifecycle records, and SLAs are implemented. Existing status fields retain closed, retired, cancelled, or inactive records; deletion is limited to future visits and recurring rules. Live role workflows have not been submitted with production support accounts. |
 | CRM records | Deployed | Customers, contacts, leads, and opportunities have permission-checked create/update/view, reversible archive/restore, search, and pagination. Production deployment `dpl_43uh5aWvBvmq4HdJC3637CXgDQwv` is `READY` on `betanor.et`; no CRM rows were changed. |
 | RFQs, quotations, and contracts | Deployed | Searchable, filterable, paginated registers; RFQ view/update/status control; multi-line VAT-aware quotation drafts with atomic saving; and controlled contract draft/approval workflows. Production deployment `dpl_DYQRXfGHnKQayynbqCHoWG1y4b6o` is `READY` on `betanor.et`. |
-| Projects and tasks | Expanded; release pending | Project register now filters/searches in Postgres before pagination; project records can be archived/restored without deleting milestones, tasks, or finance links. Customer portal RLS hides archived project/task rows. In-app manual documents the updated workflow. |
+| Projects and tasks | Deployed | Project register filters/searches in Postgres before pagination; project records can be archived/restored without deleting milestones, tasks, or finance links. Customer portal RLS hides archived project/task rows. Deployment `dpl_7F4opwL14ws7FiYKorcfDcPNdrd2` is `READY` on `betanor.et`. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, internal/customer chats, mailbox folders, business email, and linked correspondence routes exist. Third-party calls, broad Telegram automation, and AI channel work still depend on provider, credentials, consent, and retention decisions. |
 | Letters, email, and print | Implemented; source-reviewed | The rich editor, A4/PDF/Word flows, automatic letter-PDF email attachment, and electronic signature/stamp metadata exist. Rich formatting and nested list conversion are source-reviewed; Noto Sans Ethiopic is embedded for Amharic. No live business letter was sent or signed as a test. |
 | Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, and project controls have been covered. The remaining entity-by-entity CRUD/RBAC/RLS/mobile review across HR/recruitment, strategy, CMS, communications, and other workspace records remains open. |
@@ -217,8 +217,9 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Added server-side project search and status filtering before pagination, a dedicated archived-project view, and filter-preserving page controls. Customer portal queries and RLS no longer expose archived projects or their linked tasks.
 - Expanded the role-based staff manual with actionable finance steps for balanced journals, invoice CRUD/print, multiple receipts, withholding evidence, and expenses/budgets. Added commercial register guidance, project archive/restore, Word-style email/letter formatting, A4 PDF/Word output, and electronic signature/stamp instructions.
 - Applied Supabase migration `20261208064537_reversible_project_archive`. Verified `projects.archived_at`, both partial indexes, and customer portal project/task policies. The migration changed no project/task/finance rows; zero projects were archived.
+- Applied `20261208080125_project_archive_no_hard_delete`, removing the old project-delete policy and revoking direct DELETE grants from `authenticated` and `anon`. Production verification confirms both grants and the legacy delete policy are absent; archive/restore remains available through the permission-checked update path.
 - TypeScript passes. Lint passes with the same seven existing `<img>` optimization warnings; `git diff --check` passes.
-- Application release will be recorded after the Vercel build completes.
+- Application release: commit `375697b20689a4862e1ff8e8b31175a7168ceaa5` is live on Vercel production deployment `dpl_7F4opwL14ws7FiYKorcfDcPNdrd2`, state `READY`, with the `betanor.et` alias. GitHub reports deployment success. The site home page returned HTTP 200, and signed-out `/workspace/projects` and `/workspace/help` returned HTTP 307 to `/login`.
 
 ### Files changed in this increment
 
@@ -230,5 +231,6 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `src/app/portal/page.tsx`
 - `src/lib/help-content.ts`
 - `supabase/migrations/20261208064537_reversible_project_archive.sql`
+- `supabase/migrations/20261208080125_project_archive_no_hard_delete.sql`
 - `docs/DATABASE.md`
 - `BETANOR_MASTER_SPECIFICATION.md`

@@ -10,7 +10,7 @@ Migration `20261208061517_commercial_register_archives_and_quote_save.sql` adds 
 
 ## Project archive and customer visibility (2026-12-08)
 
-Migration `20261208064537_reversible_project_archive.sql` adds nullable `projects.archived_at` with partial indexes for active and archived workspace registers. The existing `project.manage` update policy authorizes archive/restore; project removal no longer deletes milestones, membership, or linked task/finance history. Customer portal RLS excludes archived projects and tasks linked to archived projects, while staff with project access can view and restore archived records. The migration changed schema, indexes, and the two customer-read policies only; no project or task business rows were changed.
+Migration `20261208064537_reversible_project_archive.sql` adds nullable `projects.archived_at` with partial indexes for active and archived workspace registers. The existing `project.manage` update policy authorizes archive/restore; project removal no longer deletes milestones, membership, or linked task/finance history. Customer portal RLS excludes archived projects and tasks linked to archived projects, while staff with project access can view and restore archived records. Migration `20261208080125_project_archive_no_hard_delete.sql` removes the legacy project-delete policy and revokes direct `DELETE` privileges from `authenticated` and `anon`. Production verification confirms neither role can hard-delete a project and zero projects are archived. These migrations changed schema, indexes, policies, and grants only; no project or task business rows were changed.
 
 ## Recruitment and vacancy workflow (2026-10-12)
 
