@@ -25,7 +25,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 | Manual journal and ledger | Deployed | Multi-line balanced drafts save atomically. Journal status cannot be changed through direct table updates; posting uses a finance-approver RPC. Register search, period filters, account movements, and paging are live. |
 | Invoice register/dialogs | Implemented; source-reviewed | Search, status filtering, pagination, draggable View/Update/Delete/Print dialog, draft-only delete, and A4 print are present. Live workflow and role checks have not yet been exercised with finance users. |
 | Invoice receipts | Deployed; RPC grants verified | Multi-receipt and collapsed entry controls existed, but the old action allowed a one-cent overage and checked balance before a separate insert, permitting concurrent over-allocation. Receipt entry is now limited to submitted/in-review/approved invoices and saved atomically under an invoice row lock. Role-based workflow has not yet been exercised with finance users. |
-| Tenders | In progress | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. This increment adds whole-register server search/status filtering, accurate workspace totals, validation, and guarantee update/cancel controls. External discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
+| Tenders | Implemented; source-reviewed | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. The register has server search/status filters, accurate workspace totals, validation, and guarantee update/cancel controls. Permanent deletion is now limited to attachment-free drafts in both UI/API and Supabase RLS/trigger; other tender history is retained. External discovery, paid integrations, and AI-assisted submission remain gated on provider/credential decisions. |
 | Support / RTSL | Expanded; source-reviewed | Ticket intake, assignment/status workflows, customer portal, activity, and RLS are present. Register search, validated status filters, filter-preserving pagination, permission-aligned navigation, and record view/create/update/archive controls for support contracts, assets, scheduled visits, lifecycle records, and SLAs are implemented. Existing status fields retain closed, retired, cancelled, or inactive records; deletion is limited to future visits and recurring rules. Live role workflows have not been submitted with production support accounts. |
 | CRM records | Deployed | Customers, contacts, leads, and opportunities have permission-checked create/update/view, reversible archive/restore, search, and pagination. Production deployment `dpl_43uh5aWvBvmq4HdJC3637CXgDQwv` is `READY` on `betanor.et`; no CRM rows were changed. |
 | RFQs, quotations, and contracts | Deployed | Searchable, filterable, paginated registers; RFQ view/update/status control; multi-line VAT-aware quotation drafts with atomic saving; and controlled contract draft/approval workflows. Production deployment `dpl_DYQRXfGHnKQayynbqCHoWG1y4b6o` is `READY` on `betanor.et`. |
@@ -288,3 +288,22 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `src/app/workspace/cms/page.tsx`
 - `src/lib/help-content.ts`
 - `docs/UPGRADE_PROGRESS.md`
+
+## Tender deletion history protection (2026-12-08)
+
+- Restricted permanent deletion to tenders in `DRAFT` with no linked checklist attachment. The list and detail screens hide Delete for other statuses; the API returns HTTP 409 for non-drafts; Supabase RLS and a database trigger enforce the rule if a caller bypasses the UI/API.
+- Updated the in-app staff manual, workflow guide, database reference, and master specification. Non-draft records stay in history; staff can update them or mark them cancelled.
+- Applied Supabase migration version `20261208110352` (`tender_draft_only_delete_20261208111700`). Production verification confirmed the scoped `tender_delete` policy, the draft-only trigger function, and 3 existing tender rows. No tender or related business records were changed.
+- TypeScript passes; lint has zero errors and the seven existing image-optimization warnings. `git diff --check` passes. No automated tests were run. Production deployment is being completed from the pushed commit.
+
+### Files changed in this increment
+
+- `src/app/api/tenders/[id]/route.ts`
+- `src/components/tenders/tender-detail-panel.tsx`
+- `src/components/tenders/tender-management-panel.tsx`
+- `src/lib/help-content.ts`
+- `supabase/migrations/20261208111700_tender_draft_only_delete.sql`
+- `docs/WORKFLOWS.md`
+- `docs/DATABASE.md`
+- `docs/UPGRADE_PROGRESS.md`
+- `BETANOR_MASTER_SPECIFICATION.md`

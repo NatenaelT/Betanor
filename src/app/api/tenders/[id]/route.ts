@@ -145,7 +145,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     .eq("workspace_id", access.workspaceId)
     .maybeSingle();
   if (!tender) return NextResponse.json({ error: "Tender not found or not available to your role." }, { status: 404 });
-  if (tender.status === "SUBMITTED") return NextResponse.json({ error: "Submitted tenders are final and cannot be deleted." }, { status: 409 });
+  if (tender.status !== "DRAFT") return NextResponse.json({ error: "Only draft tenders can be deleted. Update or cancel other tenders to preserve their history." }, { status: 409 });
 
   const { data: attachments, error: attachmentQueryError } = await supabase
     .from("tender_requirements")
@@ -164,10 +164,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     .eq("workspace_id", access.workspaceId);
 
   if (error) {
-    const submittedLock = error.message.toLowerCase().includes("immutable");
+    const submittedLock = error.message.toLowerCase().includes("immutable") || error.message.toLowerCase().includes("only draft tenders");
     const blockedByRelatedRecord = error.code === "23503";
     const message = submittedLock
-      ? "Submitted tenders are final and cannot be deleted."
+      ? "Only draft tenders can be deleted. Update or cancel other tenders to preserve their history."
       : blockedByRelatedRecord
         ? "This tender still has related records that must be resolved before deletion."
         : "Tender deletion failed. Please try again or contact an administrator.";

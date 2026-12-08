@@ -134,7 +134,7 @@ export function TenderDetailPanel({
   }
 
   async function deleteTender() {
-    const approved = await confirm({ title: "Delete tender?", description: `Delete “${tender.reference_number} · ${tender.title}”? Submitted tenders are final. Remove checklist attachments first; related tender records will be removed according to their database relationships.`, confirmLabel: "Delete tender", destructive: true });
+    const approved = await confirm({ title: "Delete draft tender?", description: `Delete “${tender.reference_number} · ${tender.title}”? Only draft tenders can be deleted. Other statuses remain in history. Remove checklist attachments first.`, confirmLabel: "Delete tender", destructive: true });
     if (!approved) return;
     const result = await request(`/api/tenders/${tender.id}`, "DELETE");
     if (result) router.push("/workspace/tenders?deleted=1");
@@ -205,7 +205,7 @@ export function TenderDetailPanel({
             <h2 className="mt-2 text-xl font-semibold text-[var(--betanor-navy)]">{tender.title}</h2>
             <p className="mt-1 text-sm text-[var(--betanor-muted)]">{tender.reference_number} · {tender.procuring_organization || "Organization not recorded"}</p>
           </div>
-          <div className="flex flex-wrap items-start gap-2"><Badge tone={tender.status === "SUBMITTED" ? "success" : "info"}>{String(tender.status).replaceAll("_", " ")}</Badge>{canEdit && !locked ? <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen((value) => !value)}>{editOpen ? "Close editor" : "Edit tender"}</Button> : null}{canDelete && !locked ? <Button type="button" variant="danger" size="sm" onClick={() => void deleteTender()} disabled={busy}>Delete</Button> : null}</div>
+          <div className="flex flex-wrap items-start gap-2"><Badge tone={tender.status === "SUBMITTED" ? "success" : "info"}>{String(tender.status).replaceAll("_", " ")}</Badge>{canEdit && !locked ? <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen((value) => !value)}>{editOpen ? "Close editor" : "Edit tender"}</Button> : null}{canDelete && tender.status === "DRAFT" ? <Button type="button" variant="danger" size="sm" onClick={() => void deleteTender()} disabled={busy}>Delete</Button> : null}</div>
         </div>
         <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-[var(--betanor-muted)]">Submission deadline</dt><dd className="mt-1 font-semibold text-[var(--betanor-navy)]">{tender.submission_deadline ? new Date(tender.submission_deadline).toLocaleString("en-ET") : "Not set"}</dd></div>

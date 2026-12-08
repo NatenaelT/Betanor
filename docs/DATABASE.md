@@ -191,6 +191,12 @@ the unique tender submission constraint prevents a second final submission.
 Guarantee expiry, responsible-user, tender deadline, and status indexes support
 the role dashboards without loading the full register.
 
+The `tender_delete` policy permits permanent deletion only while `status =
+'DRAFT'` and the actor has `tender.delete` in the tender's workspace. A database
+trigger independently rejects deletion of every other status and prevents
+removing a draft while a checklist attachment is still linked. Submitted
+tenders also remain protected by the existing immutable-submission trigger.
+
 Payroll edits remain in the existing `payroll_cycles`/`payslips` model. The
 application spreadsheet editor updates only draft/submitted, unpublished slips;
 published cycles remain protected by the existing payroll transition/RLS rules.

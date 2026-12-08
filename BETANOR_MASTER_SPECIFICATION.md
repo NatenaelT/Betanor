@@ -132,3 +132,7 @@ Vacancy records now use reversible archive/restore. The current, archived, and a
 The CMS page now shows read, write, and publish actions according to the signed-in account. Legacy publish/archive server actions enforce publisher permission; draft content and advertisements remain writer-managed under existing RLS policies. Advertisements now have a draft update form, and publishing legacy content refreshes its public routes. No Supabase schema or record changes were needed. See [the upgrade tracker](docs/UPGRADE_PROGRESS.md) for verification and deployment state.
 
 Release: commit `c07dfcc5279bd24ff2832983ccfa8684b81426b5` is live at `betanor.et` in Vercel deployment `dpl_g4RaMfnMGHUegM1CUpRJUA8JzU1i` (`READY`).
+
+## 16. Tender history retention update (2026-12-08)
+
+The tender register now permits permanent deletion only for a draft tender with no linked checklist attachment. The workspace interface and API enforce the same rule as Supabase row-level security and the database delete trigger. Submitted, evaluated, awarded, lost, cancelled, and other non-draft tenders retain their record history; staff update the record or mark it cancelled when work stops. The live policy and trigger were verified, and no tender records were modified. See the upgrade tracker for the migration version and production release.
