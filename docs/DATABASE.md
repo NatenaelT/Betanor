@@ -1,5 +1,9 @@
 # Database Architecture
 
+## Strategy and KPI access (2026-12-08)
+
+Migration `20261208085516_strategy_kpi_access_and_audit.sql` enables the existing `strategies`, `annual_goals`, `department_goals`, `initiatives`, and `kpis` tables through role-scoped RLS. `kpi.read_self` exposes only KPI rows owned by the signed-in employee; `kpi.read_team` exposes the workspace register; `kpi.configure` creates drafts and edits non-active records; and `kpi.review` activates, deactivates, and reviews records. Parent, department, owner, and workspace relationships are checked in Postgres. No client role receives hard-delete permission; archive/restore preserves history. A guarded `kpi_directory_options` function returns only the labels needed for authorized register choices. Insert/update triggers refresh `updated_at` and add a concise audit event. Production verification confirmed RLS and both triggers on all five tables, the required column privileges, no anon read access, and zero strategy/KPI business records before or after the migration.
+
 ## CRM record retention and archive (2026-12-07)
 
 Migration `20261207123102_crm_record_archive.sql` adds a nullable `archived_at` timestamp to the canonical `customers`, `customer_contacts`, `leads`, and `opportunities` records. Partial indexes support active-record and workspace/customer register scans. The existing CRM `crm.write` row-level policies continue to authorize edits; these records have no authenticated hard-delete grant. Archive and restore therefore retain historical links, lead activity, audit rows, and commercial references. This migration changes schema and indexes only; it does not alter CRM or customer data.

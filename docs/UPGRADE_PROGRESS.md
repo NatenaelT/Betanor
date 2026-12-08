@@ -30,9 +30,10 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 | CRM records | Deployed | Customers, contacts, leads, and opportunities have permission-checked create/update/view, reversible archive/restore, search, and pagination. Production deployment `dpl_43uh5aWvBvmq4HdJC3637CXgDQwv` is `READY` on `betanor.et`; no CRM rows were changed. |
 | RFQs, quotations, and contracts | Deployed | Searchable, filterable, paginated registers; RFQ view/update/status control; multi-line VAT-aware quotation drafts with atomic saving; and controlled contract draft/approval workflows. Production deployment `dpl_DYQRXfGHnKQayynbqCHoWG1y4b6o` is `READY` on `betanor.et`. |
 | Projects and tasks | Deployed | Project register filters/searches in Postgres before pagination; project records can be archived/restored without deleting milestones, tasks, or finance links. Customer portal RLS hides archived project/task rows. Deployment `dpl_7F4opwL14ws7FiYKorcfDcPNdrd2` is `READY` on `betanor.et`. |
+| Strategy and performance | Implemented; deployment pending | Strategy, annual goal, department goal, initiative, and KPI registers now support permission-scoped read, draft create/update, reviewer activation, reversible archive/restore, server-side search/status filters, pagination, and audit events. Supabase RLS, column grants, relationship checks, indexes, and owner-label RPC are applied and verified; no records were seeded. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, internal/customer chats, mailbox folders, business email, and linked correspondence routes exist. Third-party calls, broad Telegram automation, and AI channel work still depend on provider, credentials, consent, and retention decisions. |
 | Letters, email, and print | Implemented; source-reviewed | The rich editor, A4/PDF/Word flows, automatic letter-PDF email attachment, and electronic signature/stamp metadata exist. Rich formatting and nested list conversion are source-reviewed; Noto Sans Ethiopic is embedded for Amharic. No live business letter was sent or signed as a test. |
-| Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, and project controls have been covered. The remaining entity-by-entity CRUD/RBAC/RLS/mobile review across HR/recruitment, strategy, CMS, communications, and other workspace records remains open. |
+| Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, project, and strategy/KPI controls have been covered. The remaining entity-by-entity CRUD/RBAC/RLS/mobile review across HR/recruitment, CMS, communications, and other workspace records remains open. |
 
 ## Completed in this increment
 
@@ -232,5 +233,24 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `src/lib/help-content.ts`
 - `supabase/migrations/20261208064537_reversible_project_archive.sql`
 - `supabase/migrations/20261208080125_project_archive_no_hard_delete.sql`
+- `docs/DATABASE.md`
+- `BETANOR_MASTER_SPECIFICATION.md`
+
+## Strategy and KPI management (2026-12-08)
+
+- Replaced the display-only KPI page with a responsive strategy workflow covering strategies, annual goals, department goals, initiatives, and KPIs. Each register has server-side search/status filtering and pagination, create/update forms, and status controls; hard delete is replaced by reversible archive/restore to retain strategy history.
+- Added draft-first controls. Review permission is required to activate or deactivate records. KPI owners can read only their own assigned rows; team readers see their workspace. Parent IDs, departments, employee owners, and workspace relationships are validated by RLS-backed policies and security-definer scope helpers.
+- Added an authenticated-only directory-options function for form labels, `updated_at` triggers, concise audit events, register indexes, and column-level grants without `DELETE`. Finance or statutory targets are not seeded or inferred. Ethiopian fiscal-year interpretation remains the organization's approved setting.
+- Applied Supabase migration version `20261208085516` (database migration name `strategy_kpi_access_and_audit_20261208081300`). Production verification confirmed the policies and write/read privileges, all five tables have RLS plus audit/update triggers, `anon` cannot read KPI records, and strategy, goal, initiative, and KPI row counts remain zero.
+- `pnpm exec tsc --noEmit` passes. `pnpm lint` has zero errors and the same seven existing image optimization warnings. `git diff --check` passes.
+- Application release is pending until this commit's Vercel production build completes.
+
+### Files changed in this increment
+
+- `src/app/workspace/kpis/page.tsx`
+- `src/app/workspace/kpis/actions.ts`
+- `src/lib/navigation-settings.ts`
+- `src/lib/help-content.ts`
+- `supabase/migrations/20261208085516_strategy_kpi_access_and_audit.sql`
 - `docs/DATABASE.md`
 - `BETANOR_MASTER_SPECIFICATION.md`
