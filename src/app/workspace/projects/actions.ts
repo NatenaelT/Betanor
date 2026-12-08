@@ -72,7 +72,7 @@ export async function updateProject(data: FormData) {
     redirect(`/workspace/projects/${encodeURIComponent(projectId)}?error=validation`);
   }
 
-  const { error } = await supabase.from("projects").update({
+  const { data: updated, error } = await supabase.from("projects").update({
     name,
     description: value(data, "description") || null,
     customer_id: value(data, "customerId") || null,
@@ -83,28 +83,49 @@ export async function updateProject(data: FormData) {
     ...dates,
     budget_amount: budget,
     currency_code: value(data, "currencyCode").toUpperCase() || "ETB",
-  }).eq("id", projectId).eq("workspace_id", access.workspaceId);
-  if (error) redirect(`/workspace/projects/${encodeURIComponent(projectId)}?error=update`);
+  }).eq("id", projectId).eq("workspace_id", access.workspaceId).is("archived_at", null).select("id").maybeSingle();
+  if (error || !updated) redirect(`/workspace/projects/${encodeURIComponent(projectId)}?error=update`);
 
   revalidatePath("/workspace/projects");
   revalidatePath(`/workspace/projects/${projectId}`);
   redirect(`/workspace/projects/${projectId}`);
 }
 
-export async function deleteProject(data: FormData) {
+export async function archiveProject(data: FormData) {
   const { supabase, access } = await projectAdmin();
   const projectId = value(data, "projectId");
-  if (!projectId) redirect("/workspace/projects?error=delete");
+  if (!projectId) redirect("/workspace/projects?error=archive");
 
-  const { data: deleted, error } = await supabase.from("projects")
-    .delete()
+  const { data: archived, error } = await supabase.from("projects")
+    .update({ archived_at: new Date().toISOString() })
     .eq("id", projectId)
     .eq("workspace_id", access.workspaceId)
+    .is("archived_at", null)
     .select("id")
     .maybeSingle();
-  if (error || !deleted) redirect(`/workspace/projects/${encodeURIComponent(projectId)}?error=delete`);
+  if (error || !archived) redirect(`/workspace/projects/${encodeURIComponent(projectId)}?error=archive`);
 
   revalidatePath("/workspace/projects");
   revalidatePath("/workspace/tasks");
-  redirect("/workspace/projects?deleted=1");
+  redirect("/workspace/projects?notice=archived");
+}
+
+export async function restoreProject(data: FormData) {
+  const { supabase, access } = await projectAdmin();
+  const projectId = value(data, "projectId");
+  if (!projectId) redirect("/workspace/projects?error=restore");
+
+  const { data: restored, error } = await supabase.from("projects")
+    .update({ archived_at: null })
+    .eq("id", projectId)
+    .eq("workspace_id", access.workspaceId)
+    .not("archived_at", "is", null)
+    .select("id")
+    .maybeSingle();
+  if (error || !restored) redirect(`/workspace/projects/${encodeURIComponent(projectId)}?error=restore`);
+
+  revalidatePath("/workspace/projects");
+  revalidatePath(`/workspace/projects/${projectId}`);
+  revalidatePath("/workspace/tasks");
+  redirect(`/workspace/projects/${projectId}`);
 }

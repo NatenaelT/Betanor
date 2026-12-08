@@ -8,6 +8,10 @@ Migration `20261207123102_crm_record_archive.sql` adds a nullable `archived_at` 
 
 Migration `20261208061517_commercial_register_archives_and_quote_save.sql` adds nullable archive timestamps and active-register indexes to the existing RFQ, quotation, contract, and quotation-line records. Replaced quotation draft lines are soft-archived, so each edit keeps prior line data. `public.save_quotation_draft` atomically validates the authenticated active staff member, workspace permission, active same-workspace customer, item count, quantities, prices, VAT rate, and currency; it saves the draft header and line items together. It is executable by `authenticated` only, not `anon`. The function cannot edit submitted/approved quotes. Existing status changes remain governed by quotation and contract RLS policies. Companion migration `20261208062710_commercial_record_audit.sql` records RFQ, contract, and quotation-line inserts/updates in `audit_events` through a private trigger function that is not directly executable by `anon` or `authenticated`. These migrations change schema/functions only; they do not alter existing business rows.
 
+## Project archive and customer visibility (2026-12-08)
+
+Migration `20261208064537_reversible_project_archive.sql` adds nullable `projects.archived_at` with partial indexes for active and archived workspace registers. The existing `project.manage` update policy authorizes archive/restore; project removal no longer deletes milestones, membership, or linked task/finance history. Customer portal RLS excludes archived projects and tasks linked to archived projects, while staff with project access can view and restore archived records. The migration changed schema, indexes, and the two customer-read policies only; no project or task business rows were changed.
+
 ## Recruitment and vacancy workflow (2026-10-12)
 
 Migrations `20261012112049_recruitment_vacancy_workflow.sql` and `20261012115932_vacancy_form_field_types_and_templates.sql` extend existing HR entities without duplicating them:

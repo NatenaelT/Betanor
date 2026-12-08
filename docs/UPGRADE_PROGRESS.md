@@ -28,10 +28,11 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 | Tenders | In progress | Existing tender CRUD, checklist, guarantee records, linked letter/task workflows, and immutable submission exist. This increment adds whole-register server search/status filtering, accurate workspace totals, validation, and guarantee update/cancel controls. External discovery, paid integrations, and AI-assisted submission remain gated on specification, provider approval, and credentials. |
 | Support / RTSL | Expanded; source-reviewed | Ticket intake, assignment/status workflows, customer portal, activity, and RLS are present. Register search, validated status filters, filter-preserving pagination, permission-aligned navigation, and record view/create/update/archive controls for support contracts, assets, scheduled visits, lifecycle records, and SLAs are implemented. Existing status fields retain closed, retired, cancelled, or inactive records; deletion is limited to future visits and recurring rules. Live role workflows have not been submitted with production support accounts. |
 | CRM records | Deployed | Customers, contacts, leads, and opportunities have permission-checked create/update/view, reversible archive/restore, search, and pagination. Production deployment `dpl_43uh5aWvBvmq4HdJC3637CXgDQwv` is `READY` on `betanor.et`; no CRM rows were changed. |
-| RFQs, quotations, and contracts | Implemented; production release pending | Existing records now have searchable, filterable, paginated registers. RFQs have view/update and controlled status transitions; quotation drafts support multiple editable lines, server-side VAT calculation, and atomic header/item save; contracts have draft update, submission, approval, and archive controls. Their Supabase migration is live; application release is pending. |
-| Noren and communications | Partially implemented | Recipient-scoped notifications, chats, mailbox, and correspondence routes exist. The full requested channel/call/email automation scope is not evidenced as complete. |
-| Letters, email, and print | Deployed; Unicode PDF fix included in this increment | The rich editor, A4/PDF flows, email PDF attachments, and signature/stamp metadata exist. Plain-text conversion retains nested numbering and bullets. The PDF now embeds Noto Sans Ethiopic and retains Amharic Unicode. A sample rendered correctly on A4; editor save/send and signed/stamped output still need full workflow review. |
-| Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, and project controls have been covered to varying degrees. A complete entity-by-entity CRUD/RBAC/RLS/mobile audit across communications and remaining workspace records remains open. |
+| RFQs, quotations, and contracts | Deployed | Searchable, filterable, paginated registers; RFQ view/update/status control; multi-line VAT-aware quotation drafts with atomic saving; and controlled contract draft/approval workflows. Production deployment `dpl_DYQRXfGHnKQayynbqCHoWG1y4b6o` is `READY` on `betanor.et`. |
+| Projects and tasks | Expanded; release pending | Project register now filters/searches in Postgres before pagination; project records can be archived/restored without deleting milestones, tasks, or finance links. Customer portal RLS hides archived project/task rows. In-app manual documents the updated workflow. |
+| Noren and communications | Partially implemented | Recipient-scoped notifications, internal/customer chats, mailbox folders, business email, and linked correspondence routes exist. Third-party calls, broad Telegram automation, and AI channel work still depend on provider, credentials, consent, and retention decisions. |
+| Letters, email, and print | Implemented; source-reviewed | The rich editor, A4/PDF/Word flows, automatic letter-PDF email attachment, and electronic signature/stamp metadata exist. Rich formatting and nested list conversion are source-reviewed; Noto Sans Ethiopic is embedded for Amharic. No live business letter was sent or signed as a test. |
+| Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, and project controls have been covered. The remaining entity-by-entity CRUD/RBAC/RLS/mobile review across HR/recruitment, strategy, CMS, communications, and other workspace records remains open. |
 
 ## Completed in this increment
 
@@ -75,9 +76,9 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 
 ## Next safe work
 
-1. Continue the entity-level CRUD/RBAC/RLS/responsiveness audit across projects, communications, and remaining workspace records.
-2. Verify the rich editor through edit, save, preview, and email send; inspect A4 Word output and signed/stamped PDFs with real, authorized records.
-3. Keep opening balances, historical mappings, and statutory report definitions unposted until Betanor finance approves its accounting policy. No historical financial rows were changed.
+1. Continue the entity-level CRUD/RBAC/RLS/responsiveness audit across remaining HR/recruitment, strategy, CMS, communication, and workspace records.
+2. Keep opening balances, historical mappings, statutory reports, and Ethiopian tax calculations on approved business rules; no historical financial rows were changed.
+3. Verify email delivery and signed/stamped output only with approved provider settings and authorized signature/stamp assets; no live business letter was sent or signed as a test.
 
 ## Finance workflow increment (2026-12-07)
 
@@ -191,7 +192,8 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Expanded quotations from one-line create-only entry to searchable/paginated registers, separate View/Update dialogs, up to 50 editable draft lines, configurable VAT and tax-inclusive inputs, ETB default, payment/delivery terms, and submit/approve/reject actions. A permission-checked database function saves the draft header and all line items atomically. Replaced draft lines are archived; submitted and approved quotations cannot be edited through this workflow.
 - Expanded contracts from create-only entry to searchable/paginated records, View/Update dialogs, Ethiopian agreement fields (language, place, governing law, TINs, expiry notice), draft submission, approval/rejection, and reversible archive of drafts. Submitted and approved contracts retain their status and cannot be edited by the draft workflow.
 - Applied Supabase migrations `20261208061517` and `20261208062710`. They add archive timestamps/indexes, the authenticated-only `save_quotation_draft` RPC, and private audit triggers for RFQs, contracts, and quotation lines. Verified all archive columns/indexes and audit triggers; `anon` cannot execute the quotation save or private audit function, while `authenticated` can execute only the save RPC. No RFQ, quotation, contract, or quotation-line business records were changed.
-- TypeScript and lint pass; lint reports the same seven existing image optimization warnings. `git diff --check` passes. Application release will be recorded after the Vercel build completes.
+- TypeScript and lint pass; lint reports the same seven image optimization warnings. `git diff --check` passes.
+- Application release: commit `7b674e21ab64b159038ed39ebcaf3f43d2408607` is live on Vercel production deployment `dpl_DYQRXfGHnKQayynbqCHoWG1y4b6o`, state `READY`, with the `betanor.et` alias. The public home page returned HTTP 200. No production commercial records were changed.
 
 ### Commercial register files changed
 
@@ -206,5 +208,27 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `src/components/contracts/contract-register.tsx`
 - `supabase/migrations/20261208061517_commercial_register_archives_and_quote_save.sql`
 - `supabase/migrations/20261208062710_commercial_record_audit.sql`
+- `docs/DATABASE.md`
+- `BETANOR_MASTER_SPECIFICATION.md`
+
+## Project archive, server-side register, and user manual (2026-12-08)
+
+- Changed project deletion to reversible archive/restore. Archived projects become read-only and no longer appear in the active portfolio; milestones, project tasks, finance references, and correspondence remain intact.
+- Added server-side project search and status filtering before pagination, a dedicated archived-project view, and filter-preserving page controls. Customer portal queries and RLS no longer expose archived projects or their linked tasks.
+- Expanded the role-based staff manual with actionable finance steps for balanced journals, invoice CRUD/print, multiple receipts, withholding evidence, and expenses/budgets. Added commercial register guidance, project archive/restore, Word-style email/letter formatting, A4 PDF/Word output, and electronic signature/stamp instructions.
+- Applied Supabase migration `20261208064537_reversible_project_archive`. Verified `projects.archived_at`, both partial indexes, and customer portal project/task policies. The migration changed no project/task/finance rows; zero projects were archived.
+- TypeScript passes. Lint passes with the same seven existing `<img>` optimization warnings; `git diff --check` passes.
+- Application release will be recorded after the Vercel build completes.
+
+### Files changed in this increment
+
+- `src/app/workspace/projects/page.tsx`
+- `src/app/workspace/projects/[id]/page.tsx`
+- `src/app/workspace/projects/actions.ts`
+- `src/components/projects/project-portfolio.tsx`
+- `src/components/projects/archive-project-button.tsx`
+- `src/app/portal/page.tsx`
+- `src/lib/help-content.ts`
+- `supabase/migrations/20261208064537_reversible_project_archive.sql`
 - `docs/DATABASE.md`
 - `BETANOR_MASTER_SPECIFICATION.md`

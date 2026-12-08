@@ -31,7 +31,7 @@ export default async function CustomerPortalPage({ searchParams }: { searchParam
     supabase.from("rfq_requests").select("id,reference,requester_name,request_type,status,created_at").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(5),
     supabase.from("quotations").select("id,quotation_number,title,total_amount,currency_code,status,quotation_date").eq("customer_id", customerId).order("quotation_date", { ascending: false }).limit(5),
     supabase.from("contracts").select("id,contract_number,title,value_amount,currency_code,status,starts_on,ends_on").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(5),
-    supabase.from("projects").select("id,project_code,name,status,starts_on,ends_on").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(5),
+    supabase.from("projects").select("id,project_code,name,status,starts_on,ends_on").eq("customer_id", customerId).is("archived_at", null).order("created_at", { ascending: false }).limit(5),
     supabase.from("invoices").select("id,invoice_number,total_amount,currency_code,status,issued_on,due_on").eq("customer_id", customerId).order("issued_on", { ascending: false }).limit(5),
     supabase.from("advertisements").select("id,title,body,cta_label,cta_href,image_path,video_path,placement,priority").eq("status", "active").eq("placement", "portal_banner").not("published_at", "is", null).order("priority", { ascending: false }).limit(3),
   ]) : [{ data: [] as never[] }, { data: [] as never[] }, { data: [] as never[] }, { data: [] as never[] }, { data: [] as never[] }, { data: [] as never[] }];
