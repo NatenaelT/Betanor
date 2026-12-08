@@ -251,11 +251,13 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Added current, archived, and all vacancy views. Archive preserves applications, evaluation scores, candidate records, and uploaded applicant documents.
 - Applied Supabase migration version `20261208103016` to drop the HR vacancy-delete policy and revoke DELETE from `authenticated` and `anon`. Live verification confirms both DELETE grants are false, the old delete policy is absent, and the HR update policy remains present. No vacancy or applicant records were changed.
 - TypeScript passes. Lint has no errors and retains the seven existing image-optimization warnings. `git diff --check` passes. Production deployment will be recorded after the next push.
+- Added a role-filtered Recruitment and hiring section to the staff manual covering vacancies, rubric-based evaluation, applicant stages, templates, and safe archive/restore.
 
 ### Files changed in this increment
 
 - `src/app/workspace/recruitment/actions.ts`
 - `src/components/recruitment/recruitment-workspace.tsx`
+- `src/lib/help-content.ts`
 - `supabase/migrations/20261208103016_recruitment_vacancy_archive_no_hard_delete_retry_202612081025.sql`
 - `docs/UPGRADE_PROGRESS.md`
 - `BETANOR_MASTER_SPECIFICATION.md`
