@@ -121,4 +121,10 @@ As of this revision, Finance dashboard, expenses, budgets, invoices/payments, VA
 
 ## 13. Strategy and KPI implementation update (2026-12-08)
 
-The existing Strategy & KPIs area now manages strategies, annual goals, department goals, initiatives, and KPIs with role-scoped read access, draft-first create/update, reviewer activation, reversible archive/restore, search, status filters, pagination, and audit events. KPI owners see only their assigned records; team access is limited to the authorized workspace. No sample targets, fiscal-year rules, or financial metric mappings were invented. See [the upgrade tracker](docs/UPGRADE_PROGRESS.md) for the applied Supabase migration, verification, and current release state.
+The existing Strategy & KPIs area now manages strategies, annual goals, department goals, initiatives, and KPIs with role-scoped read access, draft-first create/update, reviewer activation, reversible archive/restore, search, status filters, pagination, and audit events. KPI owners see only their assigned records; team access is limited to the authorized workspace. No sample targets, fiscal-year rules, or financial metric mappings were invented.
+
+## 14. Recruitment history preservation update (2026-12-08)
+
+Vacancy records now use reversible archive/restore. The current, archived, and all-record views let HR find prior postings; archived vacancies are removed from public listings while applications, evaluations, candidate records, and applicant files remain attached. Restore returns a vacancy as a draft for review before publishing. The production Supabase policy and grants deny hard deletion of vacancies to `authenticated` and `anon`, while preserving HR's scoped update capability. See [the upgrade tracker](docs/UPGRADE_PROGRESS.md) for the migration version, verification, and deployment state.
+
+Release: commit `c07dfcc5279bd24ff2832983ccfa8684b81426b5` is live at `betanor.et` in Vercel deployment `dpl_g4RaMfnMGHUegM1CUpRJUA8JzU1i` (`READY`).

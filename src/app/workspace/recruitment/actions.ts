@@ -12,10 +12,6 @@ const employmentTypes = new Set(["full_time", "part_time", "contract", "internsh
 const stages = new Set(["applied", "screening", "shortlisted", "interview", "offered", "hired", "rejected"]);
 const routes = new Set(["/workspace/recruitment", "/workspace/recruitment/shortlisting", "/workspace/recruitment/interviews", "/workspace/recruitment/templates"]);
 
-type CandidateDocument = { id: string; resume_path: string | null; cover_letter_path: string | null };
-type OpeningApplication = { candidate_id: string; form_responses: Record<string, unknown> | null; candidates: CandidateDocument | CandidateDocument[] | null };
-type VacancyDeleteRecord = { job_applications: OpeningApplication[] | null };
-type ApplicationReference = { candidate_id: string; job_opening_id: string };
 type ApplicationForReview = {
   id: string;
   candidate_id: string;
@@ -202,53 +198,43 @@ export async function deleteVacancyTemplate(data: FormData) {
   redirect(messagePath(route, "saved", "Vacancy template deleted."));
 }
 
-export async function deleteVacancy(data: FormData) {
+export async function archiveVacancy(data: FormData) {
   const route = destination(data);
   const openingId = clean(data.get("openingId"), 80);
   const { supabase, workspaceId } = await requireRecruitmentAccess();
   if (!workspaceId) redirect("/workspace");
-  if (!openingId || clean(data.get("confirmDelete"), 10) !== "yes") redirect(messagePath(route, "error", "Confirm the vacancy deletion in the page before continuing."));
-
-  const { data: openingData, error: readError } = await supabase.from("job_openings")
-    .select("id,job_applications(candidate_id,form_responses,candidates(id,resume_path,cover_letter_path))")
-    .eq("id", openingId).eq("workspace_id", workspaceId).maybeSingle();
-  const opening = openingData as unknown as VacancyDeleteRecord | null;
-  if (readError || !opening) redirect(messagePath(route, "error", "Vacancy not found or you do not have permission to delete it."));
-
-  const applicants = (opening.job_applications ?? []).flatMap((application) => {
-    const candidate = Array.isArray(application.candidates) ? application.candidates[0] : application.candidates;
-    return candidate ? [candidate] : [];
-  });
-  const candidateIds = [...new Set<string>(applicants.map((candidate) => candidate.id).filter((id: unknown): id is string => typeof id === "string"))];
-  const { data: remainingApplications, error: applicationLookupError } = candidateIds.length
-    ? await supabase.from("job_applications").select("candidate_id,job_opening_id").in("candidate_id", candidateIds)
-    : { data: [], error: null };
-  if (applicationLookupError) redirect(messagePath(route, "error", "Related applicant records could not be checked safely. Vacancy was kept; retry."));
-  const applicationReferences = (remainingApplications ?? []) as ApplicationReference[];
-  const linkedElsewhere = new Set(applicationReferences.filter((application) => application.job_opening_id !== openingId).map((application) => application.candidate_id));
-  const filePaths = [
-    ...applicants.filter((candidate) => !linkedElsewhere.has(candidate.id)).flatMap((candidate) => [candidate.resume_path, candidate.cover_letter_path]),
-    ...(opening.job_applications ?? []).flatMap((application) => Object.values(application.form_responses ?? {})),
-  ].filter((path: unknown): path is string => typeof path === "string" && path.startsWith("intake/"));
-  const paths = [...new Set<string>(filePaths)];
-  if (paths.length) {
-    const { error } = await supabase.storage.from("betanor-candidate-documents").remove(paths);
-    if (error) redirect(messagePath(route, "error", "Applicant files could not be removed safely. The vacancy was kept; please retry."));
-  }
-
-  const { error: deleteError } = await supabase.from("job_openings").delete().eq("id", openingId).eq("workspace_id", workspaceId);
-  if (deleteError) redirect(messagePath(route, "error", deleteError.message));
-
-  if (candidateIds.length) {
-    const orphanedIds = candidateIds.filter((candidateId) => !linkedElsewhere.has(candidateId));
-    if (orphanedIds.length) await supabase.from("candidates").delete().in("id", orphanedIds).eq("workspace_id", workspaceId);
-  }
+  if (!openingId) redirect(messagePath(route, "error", "Choose a vacancy to archive."));
+  const { data: archived, error } = await supabase.from("job_openings")
+    .update({ status: "archived", published_at: null })
+    .eq("id", openingId).eq("workspace_id", workspaceId).neq("status", "archived")
+    .select("id").maybeSingle();
+  if (error) redirect(messagePath(route, "error", error.message));
+  if (!archived) redirect(messagePath(route, "error", "Vacancy not found, already archived, or you do not have permission to archive it."));
 
   revalidatePath("/workspace/recruitment");
   revalidatePath("/workspace/recruitment/shortlisting");
   revalidatePath("/workspace/recruitment/interviews");
   revalidatePath("/careers");
-  redirect(messagePath(route, "saved", "Vacancy deleted."));
+  redirect(messagePath(route, "saved", "Vacancy archived. Applicants, evaluations, and files were kept."));
+}
+
+export async function restoreVacancy(data: FormData) {
+  const route = destination(data);
+  const openingId = clean(data.get("openingId"), 80);
+  const { supabase, workspaceId } = await requireRecruitmentAccess();
+  if (!workspaceId) redirect("/workspace");
+  if (!openingId) redirect(messagePath(route, "error", "Choose a vacancy to restore."));
+  const { data: restored, error } = await supabase.from("job_openings")
+    .update({ status: "draft", published_at: null })
+    .eq("id", openingId).eq("workspace_id", workspaceId).eq("status", "archived")
+    .select("id").maybeSingle();
+  if (error) redirect(messagePath(route, "error", error.message));
+  if (!restored) redirect(messagePath(route, "error", "Archived vacancy not found or you do not have permission to restore it."));
+  revalidatePath("/workspace/recruitment");
+  revalidatePath("/workspace/recruitment/shortlisting");
+  revalidatePath("/workspace/recruitment/interviews");
+  revalidatePath("/careers");
+  redirect(messagePath(route, "saved", "Vacancy restored as a draft. Review it before publishing."));
 }
 
 type EvaluationOpening = {
@@ -335,7 +321,7 @@ export async function submitRecruitmentEvaluation(data: FormData) {
 
 type ApplicationForDocumentPreview = {
   form_responses: Record<string, unknown> | null;
-  candidates: CandidateDocument | CandidateDocument[] | null;
+  candidates: { resume_path: string | null; cover_letter_path: string | null } | { resume_path: string | null; cover_letter_path: string | null }[] | null;
   job_openings: { workspace_id: string } | { workspace_id: string }[] | null;
 };
 
