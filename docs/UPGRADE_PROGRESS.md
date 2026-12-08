@@ -315,7 +315,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Added 36 editable starter accounts covering cash, receivables, VAT input/output, withholding receivable/payable, equity, income, and expenses. This is an operating template, not a statutory chart. No opening balances, journals, or historical transactions are seeded.
 - Added visible account create/update/delete/reactivate feedback. Existing database rules still block deletion when journal history references an account; staff can deactivate it instead.
 - Supabase migration `20261208114925` (`ethiopian_finance_defaults_and_starter_chart`) is applied. Read-only production verification confirms fiscal start 7/8, 36 starter accounts, zero journal entries, Finance Manager policy scope, and the existing delete-only-if-unused account policy. No invoice, payment, expense, budget, journal, or opening-balance rows were changed.
-- TypeScript passes; lint reports no errors and the seven existing image-optimization warnings; `git diff --check` passes. No automated tests were run. The application release is being pushed and deployed.
+- TypeScript passes; lint reports no errors and the seven existing image-optimization warnings; `git diff --check` passes. No automated tests were run. Commit `466f36efa33a42bc19003e427cec958c8a9de8ac` is live on Vercel deployment `dpl_6XM6RDmsrAFGTKCs9BqK9crm29ra`, state `READY`, assigned to `betanor.et`. The home page returned HTTP 200; signed-out Finance dashboard, ledger, and settings routes redirected to `/login`.
 
 ### Files changed in this increment
 
