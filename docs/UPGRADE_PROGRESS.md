@@ -31,7 +31,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 | RFQs, quotations, and contracts | Deployed | Searchable, filterable, paginated registers; RFQ view/update/status control; multi-line VAT-aware quotation drafts with atomic saving; and controlled contract draft/approval workflows. Production deployment `dpl_DYQRXfGHnKQayynbqCHoWG1y4b6o` is `READY` on `betanor.et`. |
 | Projects and tasks | Deployed | Project register filters/searches in Postgres before pagination; project records can be archived/restored without deleting milestones, tasks, or finance links. Customer portal RLS hides archived project/task rows. Deployment `dpl_7F4opwL14ws7FiYKorcfDcPNdrd2` is `READY` on `betanor.et`. |
 | Strategy and performance | Deployed | Strategy, annual goal, department goal, initiative, and KPI registers now support permission-scoped read, draft create/update, reviewer activation, reversible archive/restore, server-side search/status filters, pagination, and audit events. Supabase RLS, column grants, relationship checks, indexes, and owner-label RPC are applied and verified; no records were seeded. |
-| Recruitment vacancies | Implemented; source-reviewed | Searchable current/archived/all register views; archive removes a vacancy from public listings while preserving applications, evaluations, and private files; restore returns it as a draft. The live database now denies hard delete to both `authenticated` and `anon`; HR's scoped update remains available. |
+| Recruitment vacancies | Implemented; source-reviewed | Server-side title/code search, pagination, and current/archived/all views; archive removes a vacancy from public listings while preserving applications, evaluations, and private files; restore returns it as a draft. The live database denies hard delete to both `authenticated` and `anon`; HR's scoped update remains available. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, internal/customer chats, mailbox folders, business email, and linked correspondence routes exist. Third-party calls, broad Telegram automation, and AI channel work still depend on provider, credentials, consent, and retention decisions. |
 | Letters, email, and print | Implemented; source-reviewed | The rich editor, A4/PDF/Word flows, automatic letter-PDF email attachment, and electronic signature/stamp metadata exist. Rich formatting and nested list conversion are source-reviewed; Noto Sans Ethiopic is embedded for Amharic. No live business letter was sent or signed as a test. |
 | Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, project, and strategy/KPI controls have been covered. The remaining entity-by-entity CRUD/RBAC/RLS/mobile review across HR/recruitment, CMS, communications, and other workspace records remains open. |
@@ -252,12 +252,14 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Applied Supabase migration version `20261208103016` to drop the HR vacancy-delete policy and revoke DELETE from `authenticated` and `anon`. Live verification confirms both DELETE grants are false, the old delete policy is absent, and the HR update policy remains present. No vacancy or applicant records were changed.
 - TypeScript passes. Lint has no errors and retains the seven existing image-optimization warnings. `git diff --check` passes. Production deployment will be recorded after the next push.
 - Added a role-filtered Recruitment and hiring section to the staff manual covering vacancies, rubric-based evaluation, applicant stages, templates, and safe archive/restore.
+- Added Postgres-backed vacancy search by title/reference and exact-count pagination. Active and draft dashboard totals now use exact workspace-scoped counts instead of counting only the displayed page.
 
 ### Files changed in this increment
 
 - `src/app/workspace/recruitment/actions.ts`
 - `src/components/recruitment/recruitment-workspace.tsx`
 - `src/lib/help-content.ts`
+- `BETANOR_MASTER_SPECIFICATION.md`
 - `supabase/migrations/20261208103016_recruitment_vacancy_archive_no_hard_delete_retry_202612081025.sql`
 - `docs/UPGRADE_PROGRESS.md`
 - `BETANOR_MASTER_SPECIFICATION.md`
