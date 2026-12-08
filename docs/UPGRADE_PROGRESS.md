@@ -32,9 +32,10 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 | Projects and tasks | Deployed | Project register filters/searches in Postgres before pagination; project records can be archived/restored without deleting milestones, tasks, or finance links. Customer portal RLS hides archived project/task rows. Deployment `dpl_7F4opwL14ws7FiYKorcfDcPNdrd2` is `READY` on `betanor.et`. |
 | Strategy and performance | Deployed | Strategy, annual goal, department goal, initiative, and KPI registers now support permission-scoped read, draft create/update, reviewer activation, reversible archive/restore, server-side search/status filters, pagination, and audit events. Supabase RLS, column grants, relationship checks, indexes, and owner-label RPC are applied and verified; no records were seeded. |
 | Recruitment vacancies | Implemented; source-reviewed | Server-side title/code search, pagination, and current/archived/all views; archive removes a vacancy from public listings while preserving applications, evaluations, and private files; restore returns it as a draft. The live database denies hard delete to both `authenticated` and `anon`; HR's scoped update remains available. |
+| CMS and public content | Implemented; source-reviewed | CMS controls now match read/write/publish permissions, legacy publish/archive actions require publisher access, and advertisements have a draft update form. Existing RLS continues to restrict deletion to drafts/archived rows; no database change or content mutation was needed. |
 | Noren and communications | Partially implemented | Recipient-scoped notifications, internal/customer chats, mailbox folders, business email, and linked correspondence routes exist. Third-party calls, broad Telegram automation, and AI channel work still depend on provider, credentials, consent, and retention decisions. |
 | Letters, email, and print | Implemented; source-reviewed | The rich editor, A4/PDF/Word flows, automatic letter-PDF email attachment, and electronic signature/stamp metadata exist. Rich formatting and nested list conversion are source-reviewed; Noto Sans Ethiopic is embedded for Amharic. No live business letter was sent or signed as a test. |
-| Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, project, and strategy/KPI controls have been covered. The remaining entity-by-entity CRUD/RBAC/RLS/mobile review across HR/recruitment, CMS, communications, and other workspace records remains open. |
+| Cross-module CRUD audit | In progress | Invoice, CRM, RFQ, quotation, contract, support, project, strategy/KPI, recruitment, and CMS controls have been source-reviewed. Communications and other workspace entities still need an item-by-item review; live role-specific workflows have not been exercised with production users. |
 
 ## Completed in this increment
 
@@ -78,7 +79,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 
 ## Next safe work
 
-1. Continue the entity-level CRUD/RBAC/RLS/responsiveness audit across remaining HR/recruitment, strategy, CMS, communication, and workspace records.
+1. Continue the entity-level CRUD/RBAC/RLS/responsiveness audit across communications and remaining workspace records; HR/recruitment, strategy, and CMS controls have now been source-reviewed.
 2. Keep opening balances, historical mappings, statutory reports, and Ethiopian tax calculations on approved business rules; no historical financial rows were changed.
 3. Verify email delivery and signed/stamped output only with approved provider settings and authorized signature/stamp assets; no live business letter was sent or signed as a test.
 
@@ -244,6 +245,7 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - Added an authenticated-only directory-options function for form labels, `updated_at` triggers, concise audit events, register indexes, and column-level grants without `DELETE`. Finance or statutory targets are not seeded or inferred. Ethiopian fiscal-year interpretation remains the organization's approved setting.
 - Applied Supabase migration version `20261208085516` (database migration name `strategy_kpi_access_and_audit_20261208081300`). Production verification confirmed the policies and write/read privileges, all five tables have RLS plus audit/update triggers, `anon` cannot read KPI records, and strategy, goal, initiative, and KPI row counts remain zero.
 - `pnpm exec tsc --noEmit` passes. `pnpm lint` has zero errors and the same seven existing image optimization warnings. `git diff --check` passes.
+- Application release: commit `c07dfcc5279bd24ff2832983ccfa8684b81426b5` is live on Vercel production deployment `dpl_g4RaMfnMGHUegM1CUpRJUA8JzU1i`, state `READY`, assigned to `betanor.et`. The production home page returned HTTP 200 and signed-out `/workspace/kpis` returned HTTP 307 to `/login`.
 
 ## Recruitment history preservation (2026-12-08)
 
@@ -263,8 +265,6 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `BETANOR_MASTER_SPECIFICATION.md`
 - `supabase/migrations/20261208103016_recruitment_vacancy_archive_no_hard_delete_retry_202612081025.sql`
 - `docs/UPGRADE_PROGRESS.md`
-- `BETANOR_MASTER_SPECIFICATION.md`
-- Application release: commit `c07dfcc5279bd24ff2832983ccfa8684b81426b5` is live on Vercel production deployment `dpl_g4RaMfnMGHUegM1CUpRJUA8JzU1i`, state `READY`, assigned to `betanor.et`. The production home page returned HTTP 200 and signed-out `/workspace/kpis` returned HTTP 307 to `/login`.
 
 ### Files changed in this increment
 
@@ -275,3 +275,16 @@ Updated: 2026-12-08 (Africa/Addis_Ababa)
 - `supabase/migrations/20261208085516_strategy_kpi_access_and_audit.sql`
 - `docs/DATABASE.md`
 - `BETANOR_MASTER_SPECIFICATION.md`
+
+## CMS permissions and advertisement editing (2026-12-08)
+
+- Matched visible CMS controls to the signed-in account's read, write, and publish permissions. Server actions now check authorization before legacy content create/edit/publish/archive operations; database RLS remains the enforcement boundary.
+- Added the missing update form for draft advertisements. Publishers alone see publish controls; writers can draft, edit, archive, and delete only drafts/archived advertisements under the existing RLS policies.
+- Publishing legacy content now revalidates the public service, industry, and insight routes. The role-based manual explains writer and publisher responsibilities.
+- No database migration or content changes were needed. TypeScript passes; lint has zero errors and the seven existing image-optimization warnings; `git diff --check` passes. No automated tests were run.
+
+### Files changed in this increment
+
+- `src/app/workspace/cms/page.tsx`
+- `src/lib/help-content.ts`
+- `docs/UPGRADE_PROGRESS.md`
