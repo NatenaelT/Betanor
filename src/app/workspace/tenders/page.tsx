@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { TenderManagementPanel } from "@/components/tenders/tender-management-panel";
@@ -72,7 +73,7 @@ export default async function TendersPage({ searchParams }: {
   return <main className="mx-auto max-w-7xl px-5 py-8 sm:px-6 lg:px-8 lg:py-10">
     <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
       <div><p className="text-sm font-semibold tracking-[0.14em] text-[var(--betanor-blue)] uppercase">Sales & delivery · Tenders</p><h1 className="mt-3 text-3xl font-semibold tracking-tight text-[var(--betanor-navy)]">Tender management</h1><p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--betanor-muted)]">Coordinate go/no-go decisions, technical and financial proposal work, CPO and bank guarantees, submission letters, and immutable final submissions.</p></div>
-      <Badge tone="info">Role-aware tender desk</Badge>
+      <div className="flex flex-wrap items-center gap-3"><Link href="/workspace/tenders/company" className="text-sm font-semibold text-blue-700">Company intelligence</Link><Badge tone="info">Role-aware tender desk</Badge></div>
     </div>
     <TenderManagementPanel
       tenders={tenders.slice(0, PAGE_SIZE) as never[]}

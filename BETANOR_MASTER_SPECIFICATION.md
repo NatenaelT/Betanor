@@ -1,5 +1,7 @@
 # BETANOR Master Specification
 
+The tender-specific requirements are extended by [the Tender Module Amendment](docs/TENDER_MODULE_AMENDMENT.md). Track its phased implementation and outstanding acceptance criteria in [the tender amendment tracker](docs/TENDER_AMENDMENT_PROGRESS.md). The amendment's explicit approval boundaries apply to its production releases, credentials, paid integrations, destructive changes, and external submissions.
+
 **Revision:** 1.0  
 **Created:** 2026-12-07  
 **Purpose:** Target capabilities for the incremental upgrade of the existing Betanor application.
