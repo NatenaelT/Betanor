@@ -39,13 +39,15 @@ async function context(tenderId: string, requirementId: string, requireEdit = fa
   return { supabase, access, tender, requirement };
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string; requirementId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string; requirementId: string }> }) {
   const { id, requirementId } = await params;
   const result = await context(id, requirementId);
   if (result.error) return result.error;
   if (!result.requirement!.attachment_path) return NextResponse.json({ error: "No file is attached." }, { status: 404 });
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  const fileName = result.requirement!.attachment_file_name || "tender-attachment";
   const { data, error } = await result.supabase!.storage.from("betanor-tender-checklists")
-    .createSignedUrl(result.requirement!.attachment_path, 60);
+    .createSignedUrl(result.requirement!.attachment_path, 60, download ? { download: fileName } : undefined);
   if (error || !data?.signedUrl) return NextResponse.json({ error: error?.message || "File link could not be created." }, { status: 502 });
   return NextResponse.redirect(data.signedUrl);
 }

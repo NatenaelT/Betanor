@@ -16,6 +16,7 @@ const tenderStatuses = new Set([
   "LOST",
   "CANCELLED",
 ]);
+const tenderCategories = new Set(["Goods", "Works", "Consultancy", "Non-consultancy Services", "IT & Technology", "Other"]);
 
 type PatchBody = Record<string, unknown>;
 
@@ -29,6 +30,26 @@ function validDate(value: string, dateOnly = false) {
   return Number.isFinite(Date.parse(value));
 }
 
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const access = await resolveWorkspace(supabase);
+  if (!access.isActive || !access.workspaceId || (!access.permissions.has("tender.read") && !access.permissions.has("tender.view_all"))) {
+    return NextResponse.json({ error: "Tender access is required." }, { status: 403 });
+  }
+
+  const { data: tender, error } = await supabase.from("tenders").select("*")
+    .eq("id", id).eq("workspace_id", access.workspaceId).maybeSingle();
+  if (error) return NextResponse.json({ error: "Tender details could not be loaded." }, { status: 400 });
+  if (!tender) return NextResponse.json({ error: "Tender not found or not available to your role." }, { status: 404 });
+
+  const { data: requirements, error: requirementsError } = await supabase.from("tender_requirements")
+    .select("id,title,description,category,is_mandatory,is_complete,attachment_path,attachment_file_name,attachment_mime_type,attachment_size_bytes")
+    .eq("tender_id", id).order("sort_order");
+  if (requirementsError) return NextResponse.json({ error: "Tender attachments could not be loaded." }, { status: 400 });
+  return NextResponse.json({ tender, requirements: requirements ?? [] });
+}
+
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
@@ -39,7 +60,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const body = (await request.json().catch(() => ({}))) as PatchBody;
   const patch: Record<string, unknown> = {};
-  const optionalTextFields = ["procuring_organization", "description", "tender_type"] as const;
+  const optionalTextFields = [
+    "procuring_organization", "description", "tender_type", "source_name", "source_url",
+    "source_record_id", "procurement_method", "procurement_region", "contract_duration",
+    "eligibility_requirements", "payment_terms", "submission_method", "submission_location", "submission_contact",
+  ] as const;
 
   if ("reference_number" in body) {
     const referenceNumber = clean(body.reference_number);
@@ -60,8 +85,47 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   for (const key of optionalTextFields) {
     if (key in body) {
       const value = clean(body[key]);
+      const maxLength = key === "description" || key === "eligibility_requirements" ? 10_000
+        : key === "payment_terms" ? 2_000
+          : key === "submission_location" ? 500
+            : key === "submission_contact" ? 240
+              : key === "procuring_organization" ? 240
+                : key === "source_name" ? 160
+                  : key === "source_url" ? 1_000
+                    : key === "source_record_id" ? 200
+                      : 160;
+      if (value.length > maxLength) return NextResponse.json({ error: "One of the tender details is too long." }, { status: 422 });
       patch[key] = value || null;
     }
+  }
+
+  if ("source_type" in body) {
+    const sourceType = clean(body.source_type).toUpperCase();
+    if (!new Set(["MANUAL", "CRAWLED"]).has(sourceType)) return NextResponse.json({ error: "Choose Manual or Crawler import as the source." }, { status: 422 });
+    patch.source_type = sourceType;
+  }
+
+  if ("category" in body) {
+    const category = clean(body.category);
+    if (!tenderCategories.has(category)) return NextResponse.json({ error: "Choose a valid tender category." }, { status: 422 });
+    patch.category = category;
+  }
+
+  if ("source_url" in patch && patch.source_url) {
+    try {
+      const parsed = new URL(String(patch.source_url));
+      if (!(parsed.protocol === "http:" || parsed.protocol === "https:")) throw new Error("Invalid protocol");
+    } catch {
+      return NextResponse.json({ error: "Source URL must begin with https:// or http://." }, { status: 422 });
+    }
+  }
+
+  if ("source_data" in body) {
+    const sourceData = body.source_data;
+    if (!sourceData || typeof sourceData !== "object" || Array.isArray(sourceData) || JSON.stringify(sourceData).length > 65_000) {
+      return NextResponse.json({ error: "Crawler source data must be a JSON object under 65 KB." }, { status: 422 });
+    }
+    patch.source_data = sourceData;
   }
 
   if ("status" in body) {
@@ -80,25 +144,50 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     patch.currency_code = currencyCode;
   }
 
-  if ("estimated_value" in body) {
-    if (body.estimated_value === "" || body.estimated_value === null) {
-      patch.estimated_value = null;
-    } else {
-      const amount = Number(body.estimated_value);
-      if (!Number.isFinite(amount) || amount < 0) {
-        return NextResponse.json({ error: "Estimated value must be zero or greater." }, { status: 422 });
-      }
-      patch.estimated_value = amount;
-    }
-  }
-
-  for (const [key, dateOnly] of [["issue_date", true], ["submission_deadline", false]] as const) {
+  for (const [key, dateOnly] of [
+    ["issue_date", true], ["submission_deadline", false], ["clarification_deadline", false],
+    ["pre_bid_meeting_at", false], ["opening_date", false],
+  ] as const) {
     if (key in body) {
       const value = clean(body[key]);
       if (!validDate(value, dateOnly)) {
         return NextResponse.json({ error: "Enter valid tender dates." }, { status: 422 });
       }
       patch[key] = value || null;
+    }
+  }
+
+  for (const key of ["bid_security_required", "performance_security_required"] as const) {
+    if (key in body) {
+      const value = body[key];
+      if (value === "" || value === null || value === undefined) patch[key] = null;
+      else if (value === true || value === "true") patch[key] = true;
+      else if (value === false || value === "false") patch[key] = false;
+      else return NextResponse.json({ error: "Financial requirement answers must be Yes, No, or Not specified." }, { status: 422 });
+    }
+  }
+
+  for (const [key, max] of [["estimated_value", 999_999_999_999_99], ["bid_security_amount", 999_999_999_999_99]] as const) {
+    if (key in body) {
+      const value = clean(body[key]);
+      if (!value) patch[key] = null;
+      else {
+        const amount = Number(value);
+        if (!Number.isFinite(amount) || amount < 0 || amount > max) return NextResponse.json({ error: "Financial amounts must be non-negative and within the supported range." }, { status: 422 });
+        patch[key] = amount;
+      }
+    }
+  }
+
+  for (const key of ["bid_validity_days", "submission_copies"] as const) {
+    if (key in body) {
+      const value = clean(body[key]);
+      if (!value) patch[key] = null;
+      else {
+        const number = Number(value);
+        if (!Number.isInteger(number) || number < 1 || number > 100_000) return NextResponse.json({ error: "Enter a valid positive whole number." }, { status: 422 });
+        patch[key] = number;
+      }
     }
   }
 
@@ -124,7 +213,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   if (error) {
     const status = error.code === "23505" ? 409 : error.message.toLowerCase().includes("immutable") ? 409 : 400;
-    return NextResponse.json({ error: status === 409 ? "The reference is already in use or this submitted tender is locked." : error.message }, { status });
+    return NextResponse.json({ error: status === 409 ? "The reference or crawler record is already registered, or this submitted tender is locked." : error.message }, { status });
   }
   if (!data) return NextResponse.json({ error: "Tender not found or not available to your role." }, { status: 404 });
   return NextResponse.json({ tender: data });
