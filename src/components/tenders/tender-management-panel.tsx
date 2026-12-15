@@ -48,10 +48,6 @@ function deadlineLabel(deadline?: string | null) {
   return Number.isFinite(date.getTime()) ? date.toLocaleString("en-ET", { timeZone: "Africa/Addis_Ababa", dateStyle: "medium", timeStyle: "short" }) : "Not set";
 }
 
-function formatScore(score?: number | null) {
-  return score === null || score === undefined || !Number.isFinite(Number(score)) ? "Not assessed" : `${Number(score).toFixed(1)}%`;
-}
-
 export function TenderManagementPanel({
   tenders,
   departments,
@@ -133,18 +129,6 @@ export function TenderManagementPanel({
     return `/workspace/tenders?${params.toString()}`;
   }
 
-  function rowActions(tender: Tender) {
-    return <details className="relative inline-block text-left">
-      <summary className="flex min-h-9 cursor-pointer list-none items-center rounded-lg border border-[var(--betanor-border)] px-3 text-xs font-semibold text-[var(--betanor-navy)] hover:bg-slate-50">Actions <span className="ml-2 text-[var(--betanor-muted)]">⌄</span></summary>
-      <div className="absolute right-0 z-20 mt-1 grid min-w-44 gap-1 rounded-xl border border-[var(--betanor-border)] bg-white p-1.5 shadow-xl">
-        <button type="button" onClick={() => setViewTender(tender)} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-[var(--betanor-navy)] hover:bg-slate-50">View details</button>
-        {canEdit && tender.status !== "SUBMITTED" ? <Link href={`/workspace/tenders/${tender.id}?edit=1`} className="rounded-lg px-3 py-2 text-sm font-medium text-[var(--betanor-navy)] hover:bg-slate-50">Edit registration</Link> : null}
-        {canEdit && tender.status === "GO_NO_GO" ? <Link href={`/workspace/tenders/${tender.id}`} className="rounded-lg px-3 py-2 text-sm font-medium text-[var(--betanor-blue)] hover:bg-slate-50">Open Go/No-Go workflow</Link> : null}
-        {canDelete && tender.status === "DRAFT" ? <button type="button" onClick={() => void deleteTender(tender)} disabled={deletingTenderId === tender.id} className="rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-700 hover:bg-rose-50">{deletingTenderId === tender.id ? "Deleting…" : "Delete draft"}</button> : null}
-      </div>
-    </details>;
-  }
-
   const firstResult = totalCount ? (page - 1) * pageSize + 1 : 0;
   const lastResult = totalCount ? Math.min(firstResult + tenders.length - 1, totalCount) : 0;
 
@@ -181,28 +165,23 @@ export function TenderManagementPanel({
 
       {message ? <p role="status" className="border-b border-[var(--betanor-border)] bg-blue-50 px-4 py-2 text-sm text-blue-900">{message}</p> : null}
       {loadError ? <p role="alert" className="p-5 text-sm text-rose-800">Tender records are temporarily unavailable. Refresh the page to retry.</p> : tenders.length ? <>
-        <div className="hidden overflow-x-auto lg:block">
-          <table className="w-full min-w-[1180px] text-left text-sm">
-            <thead className="border-b border-[var(--betanor-border)] bg-slate-50 text-xs font-semibold uppercase tracking-wide text-[var(--betanor-muted)]"><tr><th className="px-4 py-3">Tender title</th><th className="px-4 py-3">Organization</th><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Source</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">Deadline</th><th className="px-4 py-3">AI compatibility</th><th className="px-4 py-3">Decision status</th><th className="px-4 py-3">Actions</th></tr></thead>
-            <tbody className="divide-y divide-[var(--betanor-border)]">{tenders.map((tender) => <tr key={tender.id} className="align-top hover:bg-blue-50/20">
-              <td className="max-w-72 px-4 py-3"><div className="flex items-center gap-2"><Badge tone={statusTone(tender.status)}>{tender.status.replaceAll("_", " ")}</Badge></div><button type="button" onClick={() => setViewTender(tender)} className="mt-2 block max-w-full text-left font-semibold text-[var(--betanor-navy)] hover:text-[var(--betanor-blue)]">{tender.title}</button></td>
-              <td className="max-w-56 px-4 py-3 text-[var(--betanor-text)]">{tender.procuring_organization || "—"}</td>
-              <td className="whitespace-nowrap px-4 py-3 font-medium text-[var(--betanor-navy)]">{tender.reference_number}</td>
-              <td className="px-4 py-3">{tender.source_type === "CRAWLED" ? <span title={tender.source_name || undefined}>Crawler</span> : "Manual"}</td>
-              <td className="px-4 py-3">{tender.category || "Other"}</td>
-              <td className="whitespace-nowrap px-4 py-3">{deadlineLabel(tender.submission_deadline)}</td>
-              <td className="px-4 py-3">{formatScore(tender.ai_compatibility_score)}</td>
-              <td className="px-4 py-3"><span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[var(--betanor-navy)]">{decisionLabel(tender.status)}</span></td>
-              <td className="px-4 py-3">{rowActions(tender)}</td>
+        <div className="hidden overflow-x-auto sm:block">
+          <table className="w-full min-w-[680px] table-fixed text-left text-sm">
+            <thead className="border-b border-[var(--betanor-border)] bg-slate-50 text-xs font-semibold uppercase tracking-wide text-[var(--betanor-muted)]"><tr><th className="w-[31%] px-3 py-3 sm:px-4">Tender title</th><th className="w-[24%] px-3 py-3 sm:px-4">Organization</th><th className="w-[19%] px-3 py-3 sm:px-4">Reference</th><th className="w-[15%] px-3 py-3 sm:px-4">Deadline</th><th className="w-[11%] px-3 py-3 sm:px-4">Decision</th></tr></thead>
+            <tbody className="divide-y divide-[var(--betanor-border)]">{tenders.map((tender) => <tr key={tender.id} tabIndex={0} aria-label={`View tender ${tender.title}`} aria-haspopup="dialog" onClick={() => setViewTender(tender)} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setViewTender(tender); } }} className="cursor-pointer align-top transition-colors hover:bg-blue-50/40 focus-visible:bg-blue-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--betanor-blue)]" title="Open tender details">
+              <td className="break-words px-3 py-3 sm:px-4"><Badge tone={statusTone(tender.status)}>{tender.status.replaceAll("_", " ")}</Badge><button type="button" onClick={(event) => { event.stopPropagation(); setViewTender(tender); }} className="mt-2 block max-w-full text-left font-semibold text-[var(--betanor-navy)] hover:text-[var(--betanor-blue)] focus-visible:underline">{tender.title}</button></td>
+              <td className="break-words px-3 py-3 text-[var(--betanor-text)] sm:px-4">{tender.procuring_organization || "—"}</td>
+              <td className="break-all px-3 py-3 font-medium text-[var(--betanor-navy)] sm:px-4">{tender.reference_number}</td>
+              <td className="break-words px-3 py-3 text-[var(--betanor-text)] sm:px-4">{deadlineLabel(tender.submission_deadline)}</td>
+              <td className="px-3 py-3 sm:px-4"><span className="inline-flex max-w-full whitespace-normal rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[var(--betanor-navy)]">{decisionLabel(tender.status)}</span></td>
             </tr>)}</tbody>
           </table>
         </div>
-        <div className="divide-y divide-[var(--betanor-border)] lg:hidden">{tenders.map((tender) => <article key={tender.id} className="space-y-3 p-4">
+        <div className="divide-y divide-[var(--betanor-border)] sm:hidden">{tenders.map((tender) => <article key={tender.id} tabIndex={0} aria-label={`View tender ${tender.title}`} onClick={() => setViewTender(tender)} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setViewTender(tender); } }} className="cursor-pointer space-y-3 p-4 transition-colors hover:bg-blue-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--betanor-blue)]">
           <div className="flex flex-wrap items-center gap-2"><Badge tone={statusTone(tender.status)}>{tender.status.replaceAll("_", " ")}</Badge><span className="text-xs text-[var(--betanor-muted)]">{tender.reference_number}</span></div>
-          <button type="button" onClick={() => setViewTender(tender)} className="block text-left text-base font-semibold text-[var(--betanor-navy)]">{tender.title}</button>
+          <button type="button" onClick={(event) => { event.stopPropagation(); setViewTender(tender); }} className="block text-left text-base font-semibold text-[var(--betanor-navy)] focus-visible:underline">{tender.title}</button>
           <p className="text-sm text-[var(--betanor-muted)]">{tender.procuring_organization || "Organization not recorded"}</p>
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs"><div><dt className="text-[var(--betanor-muted)]">Source · category</dt><dd className="mt-0.5 font-medium text-[var(--betanor-navy)]">{tender.source_type === "CRAWLED" ? "Crawler" : "Manual"} · {tender.category || "Other"}</dd></div><div><dt className="text-[var(--betanor-muted)]">Deadline</dt><dd className="mt-0.5 font-medium text-[var(--betanor-navy)]">{deadlineLabel(tender.submission_deadline)}</dd></div><div><dt className="text-[var(--betanor-muted)]">AI compatibility</dt><dd className="mt-0.5 font-medium text-[var(--betanor-navy)]">{formatScore(tender.ai_compatibility_score)}</dd></div><div><dt className="text-[var(--betanor-muted)]">Decision status</dt><dd className="mt-0.5 font-medium text-[var(--betanor-navy)]">{decisionLabel(tender.status)}</dd></div></dl>
-          <div className="flex justify-end">{rowActions(tender)}</div>
+          <dl className="grid grid-cols-1 gap-x-3 gap-y-2 text-xs min-[380px]:grid-cols-2"><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Deadline</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{deadlineLabel(tender.submission_deadline)}</dd></div><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Decision status</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{decisionLabel(tender.status)}</dd></div></dl>
         </article>)}</div>
       </> : <p className="px-5 py-12 text-center text-sm text-[var(--betanor-muted)]">{query || statusFilter !== "all" || categoryFilter !== "all" || sourceFilter !== "all" ? "No tenders match these filters." : "No tenders are registered yet."}</p>}
 
@@ -215,6 +194,6 @@ export function TenderManagementPanel({
       </nav>
     </Card>
 
-    {viewTender ? <TenderViewDialog tender={viewTender} canEdit={canEdit} canDelete={canDelete} onClose={() => setViewTender(null)} onDelete={(tender) => void deleteTender(tender as Tender)} /> : null}
+    {viewTender ? <TenderViewDialog tender={viewTender} canEdit={canEdit} canDelete={canDelete} isDeleting={deletingTenderId === viewTender.id} onClose={() => setViewTender(null)} onDelete={(tender) => void deleteTender(tender as Tender)} /> : null}
   </>;
 }

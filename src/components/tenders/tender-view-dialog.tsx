@@ -51,12 +51,14 @@ export function TenderViewDialog({
   tender: initialTender,
   canEdit,
   canDelete,
+  isDeleting,
   onClose,
   onDelete,
 }: {
   tender: TenderRecord;
   canEdit: boolean;
   canDelete: boolean;
+  isDeleting: boolean;
   onClose: () => void;
   onDelete: (tender: TenderRecord) => void;
 }) {
@@ -99,8 +101,8 @@ export function TenderViewDialog({
       </div>
       <div className="flex flex-wrap gap-2">
         {canEdit && tender.status !== "SUBMITTED" ? <Link href={`/workspace/tenders/${tender.id}?edit=1`} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--betanor-border)] px-3 text-sm font-semibold text-[var(--betanor-blue)] hover:bg-slate-50">Edit</Link> : null}
-        {canDelete && tender.status === "DRAFT" ? <Button type="button" variant="danger" size="sm" onClick={() => onDelete(tender)}>Delete draft</Button> : null}
-        <Link href={`/workspace/tenders/${tender.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-[var(--betanor-navy)] px-3 text-sm font-semibold text-white hover:opacity-90">Open workflow</Link>
+        {canDelete && tender.status === "DRAFT" ? <Button type="button" variant="danger" size="sm" disabled={isDeleting} onClick={() => onDelete(tender)}>{isDeleting ? "Deleting…" : "Delete draft"}</Button> : null}
+        <Link href={`/workspace/tenders/${tender.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-[var(--betanor-navy)] px-3 text-sm font-semibold text-white hover:opacity-90">{canEdit && tender.status === "GO_NO_GO" ? "Continue Go/No-Go" : "Open tender workflow"}</Link>
       </div>
     </div>
 
