@@ -20,5 +20,5 @@ const sizes: Record<ButtonSize, string> = {
 };
 
 export function Button({ className, size = "md", variant = "primary", type = "button", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { size?: ButtonSize; variant?: ButtonVariant }) {
-  return <button className={cn("inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50", variants[variant], sizes[size], className)} type={type} {...props} />;
+  return <button className={cn("inline-flex min-w-0 max-w-full items-center justify-center gap-2 whitespace-normal break-words text-center leading-tight rounded-lg font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50", variants[variant], sizes[size], className)} type={type} {...props} />;
 }

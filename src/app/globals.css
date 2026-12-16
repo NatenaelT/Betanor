@@ -53,10 +53,20 @@ body {
   overflow-x: clip;
 }
 
+html {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
 main,
 main > *,
 form,
 form > * {
+  min-width: 0;
+}
+
+form :where(div, fieldset) {
   min-width: 0;
 }
 
@@ -71,10 +81,29 @@ input,
 select,
 textarea {
   max-width: 100%;
+  min-width: 0;
+}
+
+button {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+a {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 table {
   max-width: 100%;
+}
+
+th,
+td {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 h1,
