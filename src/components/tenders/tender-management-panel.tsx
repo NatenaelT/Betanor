@@ -19,6 +19,11 @@ type Tender = {
   title: string;
   procuring_organization?: string | null;
   status: string;
+  decision_status?: string | null;
+  decision_reason?: string | null;
+  decision_at?: string | null;
+  archived_at?: string | null;
+  archive_reason?: string | null;
   submission_deadline?: string | null;
   estimated_value?: number | null;
   currency_code?: string | null;
@@ -36,10 +41,12 @@ function statusTone(status: string) {
   return "info" as const;
 }
 
-function decisionLabel(status: string) {
-  if (status === "DRAFT") return "Not started";
-  if (status === "GO_NO_GO") return "Pending review";
-  return "Not recorded separately";
+function decisionLabel(tender: Tender) {
+  if (tender.archived_at) return tender.decision_status === "NO_GO" ? "NO-GO · Archived" : "Archived";
+  if (tender.decision_status === "GO" || tender.status === "IN_PROGRESS") return "GO · In progress";
+  if (tender.status === "DRAFT") return "Not started";
+  if (tender.status === "GO_NO_GO") return "Pending review";
+  return "Not recorded";
 }
 
 function deadlineLabel(deadline?: string | null) {
@@ -54,6 +61,10 @@ export function TenderManagementPanel({
   canCreate,
   canEdit,
   canDelete,
+  canDecide,
+  canArchive,
+  canRestore,
+  viewFilter,
   query,
   statusFilter,
   categoryFilter,
@@ -72,6 +83,10 @@ export function TenderManagementPanel({
   canCreate: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  canDecide: boolean;
+  canArchive: boolean;
+  canRestore: boolean;
+  viewFilter: string;
   query: string;
   statusFilter: string;
   categoryFilter: string;
@@ -86,16 +101,18 @@ export function TenderManagementPanel({
   loadError?: boolean;
 }) {
   const router = useRouter();
-  const { confirm } = useAppDialog();
+  const { confirm, prompt } = useAppDialog();
   const [createOpen, setCreateOpen] = useState(false);
   const [viewTender, setViewTender] = useState<Tender | null>(null);
   const [message, setMessage] = useState("");
   const [deletingTenderId, setDeletingTenderId] = useState<string | null>(null);
+  const [actionTenderId, setActionTenderId] = useState<string | null>(null);
+  const [processingTenderId, setProcessingTenderId] = useState<string | null>(null);
 
   async function deleteTender(tender: Tender) {
     const approved = await confirm({
       title: "Delete draft tender?",
-      description: `Delete “${tender.reference_number} · ${tender.title}”? Only draft tenders can be deleted. Other statuses remain in history. Remove checklist attachments first.`,
+      description: `Delete “${tender.reference_number} · ${tender.title}”? Only undecided active drafts can be permanently deleted. Remove checklist attachments first.`,
       confirmLabel: "Delete tender",
       destructive: true,
     });
@@ -116,9 +133,99 @@ export function TenderManagementPanel({
     }
   }
 
+  async function submitAction(tender: Tender, action: "decision" | "archive" | "restore", body: Record<string, unknown>) {
+    const path = action === "decision" ? `/api/tenders/${tender.id}/decision`
+      : action === "archive" ? `/api/tenders/${tender.id}/archive`
+        : `/api/tenders/${tender.id}/restore`;
+    setMessage("");
+    setProcessingTenderId(tender.id);
+    try {
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Tender action could not be completed.");
+      setMessage(data.message || "Tender updated.");
+      setActionTenderId(null);
+      setViewTender(null);
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Tender action could not be completed.");
+    } finally {
+      setProcessingTenderId(null);
+    }
+  }
+
+  async function decideTender(tender: Tender, decision: "GO" | "NO_GO") {
+    if (decision === "GO") {
+      const approved = await confirm({ title: "Approve tender as GO?", description: "This tender will move into Tender Management. Existing details and attachments will be preserved, and the current checklist will be reused. A checklist will be generated from the recorded requirements if none exists.", confirmLabel: "Approve GO" });
+      if (!approved) return;
+      await submitAction(tender, "decision", { decision });
+      return;
+    }
+    const reason = await prompt({
+      title: "Record NO-GO decision",
+      description: "The tender will move to Archived Tenders with its details and attachments preserved.",
+      inputLabel: "Decision reason",
+      placeholder: "Explain why Betanor will not pursue this tender",
+      submitLabel: "Archive as NO-GO",
+      validate: (value) => value.trim().length < 3 ? "Enter a clear reason for the NO-GO decision." : value.length > 2000 ? "Keep the reason under 2,000 characters." : null,
+    });
+    if (reason === null) return;
+    await submitAction(tender, "decision", { decision, reason });
+  }
+
+  async function archiveTender(tender: Tender) {
+    const reason = await prompt({
+      title: "Archive tender",
+      description: "Archived tenders are removed from active lists and can be restored by authorized management.",
+      inputLabel: "Archive reason",
+      placeholder: "Add a short reason",
+      submitLabel: "Archive tender",
+      validate: (value) => value.trim().length < 3 ? "Enter a reason for archiving." : value.length > 2000 ? "Keep the reason under 2,000 characters." : null,
+    });
+    if (reason === null) return;
+    await submitAction(tender, "archive", { reason });
+  }
+
+  async function restoreTender(tender: Tender) {
+    const approved = await confirm({ title: "Restore archived tender?", description: "The tender will return to its previous workflow stage. A NO-GO tender returns to the GO/NO-GO review queue, with its earlier decision preserved in history.", confirmLabel: "Restore tender" });
+    if (!approved) return;
+    await submitAction(tender, "restore", {});
+  }
+
+  function rowActions(tender: Tender) {
+    const archived = Boolean(tender.archived_at);
+    const pendingDecision = !archived && tender.status !== "SUBMITTED" && tender.decision_status !== "GO" && tender.decision_status !== "NO_GO" && ["DRAFT", "GO_NO_GO"].includes(tender.status);
+    const canManuallyArchive = canArchive && !archived && !["SUBMITTED", "UNDER_EVALUATION", "AWARDED", "LOST", "CANCELLED"].includes(tender.status);
+    return <div className="flex flex-wrap items-center gap-2" onClick={(event) => event.stopPropagation()}>
+      <button type="button" aria-expanded={actionTenderId === tender.id} aria-label={`Actions for ${tender.title}`} onClick={() => setActionTenderId((current) => current === tender.id ? null : tender.id)} className="inline-flex min-h-8 items-center rounded-md border border-[var(--betanor-border)] px-2.5 text-xs font-semibold text-[var(--betanor-blue)] hover:bg-blue-50">Actions <span aria-hidden="true" className="ml-1">⌄</span></button>
+      {actionTenderId === tender.id ? <div className="flex basis-full flex-wrap gap-1.5 rounded-lg border border-[var(--betanor-border)] bg-white p-2 shadow-sm">
+        <Button type="button" size="sm" variant="outline" onClick={() => { setActionTenderId(null); setViewTender(tender); }}>View</Button>
+        {canEdit && !archived && tender.status !== "SUBMITTED" ? <Link href={`/workspace/tenders/${tender.id}?edit=1`} onClick={() => setActionTenderId(null)} className="inline-flex min-h-8 items-center rounded-lg border border-[var(--betanor-border)] px-2.5 text-xs font-semibold text-[var(--betanor-blue)] hover:bg-slate-50">Edit</Link> : null}
+        {pendingDecision && canDecide ? <><Button type="button" size="sm" variant="secondary" disabled={processingTenderId === tender.id} onClick={() => void decideTender(tender, "GO")}>GO</Button><Button type="button" size="sm" variant="outline" className="border-rose-200 text-rose-800 hover:bg-rose-50" disabled={processingTenderId === tender.id} onClick={() => void decideTender(tender, "NO_GO")}>NO-GO</Button></> : null}
+        {canDelete && !archived && tender.status === "DRAFT" && tender.decision_status === "PENDING" ? <Button type="button" size="sm" variant="danger" disabled={deletingTenderId === tender.id} onClick={() => void deleteTender(tender)}>Delete</Button> : null}
+        {canManuallyArchive ? <Button type="button" size="sm" variant="outline" onClick={() => void archiveTender(tender)}>Archive</Button> : null}
+        {archived && canRestore ? <Button type="button" size="sm" variant="secondary" onClick={() => void restoreTender(tender)}>Restore</Button> : null}
+      </div> : null}
+    </div>;
+  }
+
   function pageHref(nextPage: number) {
     const params = new URLSearchParams();
     params.set("page", String(nextPage));
+    params.set("size", String(pageSize));
+    if (query) params.set("q", query);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (categoryFilter !== "all") params.set("category", categoryFilter);
+    if (sourceFilter !== "all") params.set("source", sourceFilter);
+    if (viewFilter !== "all") params.set("view", viewFilter);
+    params.set("sort", sort);
+    params.set("direction", direction);
+    return `/workspace/tenders?${params.toString()}`;
+  }
+
+  function viewHref(nextView: string) {
+    const params = new URLSearchParams();
+    params.set("view", nextView);
     params.set("size", String(pageSize));
     if (query) params.set("q", query);
     if (statusFilter !== "all") params.set("status", statusFilter);
@@ -151,7 +258,11 @@ export function TenderManagementPanel({
     <Card className="mt-5 overflow-hidden">
       <div className="border-b border-[var(--betanor-border)] bg-white px-4 py-4 sm:px-5">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="font-semibold text-[var(--betanor-navy)]">Registered tender list</h2><p className="mt-1 text-xs text-[var(--betanor-muted)]">{loadError ? "The register could not be loaded." : totalCount ? `Showing ${firstResult}–${lastResult} of ${totalCount} tenders` : "No matching tenders"}</p></div><span className="text-xs text-[var(--betanor-muted)]">Page {page} of {pageCount}</span></div>
+        <nav aria-label="Tender lists" className="mt-4 flex flex-wrap gap-2 border-b border-[var(--betanor-border)] pb-3">
+          {[ ["all", "All active"], ["drafts", "Draft Tenders"], ["management", "Tender Management"], ["archived", "Archived Tenders"] ].map(([value, label]) => <Link key={value} href={viewHref(value)} prefetch={false} aria-current={viewFilter === value ? "page" : undefined} className={`inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold ${viewFilter === value ? "bg-[var(--betanor-navy)] text-white" : "border border-[var(--betanor-border)] text-[var(--betanor-muted)] hover:bg-slate-50"}`}>{label}</Link>)}
+        </nav>
         <form method="get" action="/workspace/tenders" className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+          <input type="hidden" name="view" value={viewFilter} />
           <Input aria-label="Search tenders" name="q" defaultValue={query} maxLength={80} placeholder="Search title, organization, reference" className="sm:col-span-2 xl:col-span-2" />
           <select aria-label="Filter tenders by status" name="status" defaultValue={statusFilter} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All statuses</option>{tenderStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           <select aria-label="Filter tenders by category" name="category" defaultValue={categoryFilter} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All categories</option>{tenderCategories.map((category) => <option key={category} value={category}>{category}</option>)}</select>
@@ -159,29 +270,31 @@ export function TenderManagementPanel({
           <select aria-label="Sort tenders by" name="sort" defaultValue={sort} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="deadline">Deadline</option><option value="title">Title</option><option value="organization">Organization</option><option value="score">AI score</option><option value="created">Recently created</option></select>
           <select aria-label="Sort direction" name="direction" defaultValue={direction} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
           <select aria-label="Rows per page" name="size" defaultValue={String(pageSize)} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="10">10 per page</option><option value="25">25 per page</option><option value="50">50 per page</option><option value="100">100 per page</option></select>
-          <div className="flex gap-2 xl:col-span-8"><Button type="submit" size="sm">Apply filters</Button><Link href="/workspace/tenders" className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold text-[var(--betanor-muted)] hover:bg-slate-50">Clear</Link></div>
+          <div className="flex gap-2 xl:col-span-8"><Button type="submit" size="sm">Apply filters</Button><Link href={viewFilter === "all" ? "/workspace/tenders" : `/workspace/tenders?view=${viewFilter}`} className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold text-[var(--betanor-muted)] hover:bg-slate-50">Clear</Link></div>
         </form>
       </div>
 
       {message ? <p role="status" className="border-b border-[var(--betanor-border)] bg-blue-50 px-4 py-2 text-sm text-blue-900">{message}</p> : null}
       {loadError ? <p role="alert" className="p-5 text-sm text-rose-800">Tender records are temporarily unavailable. Refresh the page to retry.</p> : tenders.length ? <>
         <div className="hidden overflow-x-auto sm:block">
-          <table className="w-full min-w-[680px] table-fixed text-left text-sm">
-            <thead className="border-b border-[var(--betanor-border)] bg-slate-50 text-xs font-semibold uppercase tracking-wide text-[var(--betanor-muted)]"><tr><th className="w-[31%] px-3 py-3 sm:px-4">Tender title</th><th className="w-[24%] px-3 py-3 sm:px-4">Organization</th><th className="w-[19%] px-3 py-3 sm:px-4">Reference</th><th className="w-[15%] px-3 py-3 sm:px-4">Deadline</th><th className="w-[11%] px-3 py-3 sm:px-4">Decision</th></tr></thead>
+          <table className="w-full min-w-[760px] table-fixed text-left text-sm">
+            <thead className="border-b border-[var(--betanor-border)] bg-slate-50 text-xs font-semibold uppercase tracking-wide text-[var(--betanor-muted)]"><tr><th className="w-[27%] px-3 py-3 sm:px-4">Tender title</th><th className="w-[20%] px-3 py-3 sm:px-4">Organization</th><th className="w-[17%] px-3 py-3 sm:px-4">Reference</th><th className="w-[15%] px-3 py-3 sm:px-4">Deadline</th><th className="w-[13%] px-3 py-3 sm:px-4">Decision</th><th className="w-[8%] px-3 py-3 sm:px-4">Actions</th></tr></thead>
             <tbody className="divide-y divide-[var(--betanor-border)]">{tenders.map((tender) => <tr key={tender.id} tabIndex={0} aria-label={`View tender ${tender.title}`} aria-haspopup="dialog" onClick={() => setViewTender(tender)} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setViewTender(tender); } }} className="cursor-pointer align-top transition-colors hover:bg-blue-50/40 focus-visible:bg-blue-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--betanor-blue)]" title="Open tender details">
-              <td className="break-words px-3 py-3 sm:px-4"><Badge tone={statusTone(tender.status)}>{tender.status.replaceAll("_", " ")}</Badge><button type="button" onClick={(event) => { event.stopPropagation(); setViewTender(tender); }} className="mt-2 block max-w-full text-left font-semibold text-[var(--betanor-navy)] hover:text-[var(--betanor-blue)] focus-visible:underline">{tender.title}</button></td>
+              <td className="break-words px-3 py-3 sm:px-4"><Badge tone={tender.archived_at ? "draft" : statusTone(tender.status)}>{tender.archived_at ? "ARCHIVED" : tender.status.replaceAll("_", " ")}</Badge><button type="button" onClick={(event) => { event.stopPropagation(); setViewTender(tender); }} className="mt-2 block max-w-full text-left font-semibold text-[var(--betanor-navy)] hover:text-[var(--betanor-blue)] focus-visible:underline">{tender.title}</button></td>
               <td className="break-words px-3 py-3 text-[var(--betanor-text)] sm:px-4">{tender.procuring_organization || "—"}</td>
               <td className="break-all px-3 py-3 font-medium text-[var(--betanor-navy)] sm:px-4">{tender.reference_number}</td>
               <td className="break-words px-3 py-3 text-[var(--betanor-text)] sm:px-4">{deadlineLabel(tender.submission_deadline)}</td>
-              <td className="px-3 py-3 sm:px-4"><span className="inline-flex max-w-full whitespace-normal rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[var(--betanor-navy)]">{decisionLabel(tender.status)}</span></td>
+              <td className="px-3 py-3 sm:px-4"><span className="inline-flex max-w-full whitespace-normal rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[var(--betanor-navy)]">{decisionLabel(tender)}</span></td>
+              <td className="px-3 py-3 sm:px-4">{rowActions(tender)}</td>
             </tr>)}</tbody>
           </table>
         </div>
         <div className="divide-y divide-[var(--betanor-border)] sm:hidden">{tenders.map((tender) => <article key={tender.id} tabIndex={0} aria-label={`View tender ${tender.title}`} onClick={() => setViewTender(tender)} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setViewTender(tender); } }} className="cursor-pointer space-y-3 p-4 transition-colors hover:bg-blue-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--betanor-blue)]">
-          <div className="flex flex-wrap items-center gap-2"><Badge tone={statusTone(tender.status)}>{tender.status.replaceAll("_", " ")}</Badge><span className="text-xs text-[var(--betanor-muted)]">{tender.reference_number}</span></div>
+          <div className="flex flex-wrap items-center gap-2"><Badge tone={tender.archived_at ? "draft" : statusTone(tender.status)}>{tender.archived_at ? "ARCHIVED" : tender.status.replaceAll("_", " ")}</Badge><span className="text-xs text-[var(--betanor-muted)]">{tender.reference_number}</span></div>
           <button type="button" onClick={(event) => { event.stopPropagation(); setViewTender(tender); }} className="block text-left text-base font-semibold text-[var(--betanor-navy)] focus-visible:underline">{tender.title}</button>
           <p className="text-sm text-[var(--betanor-muted)]">{tender.procuring_organization || "Organization not recorded"}</p>
-          <dl className="grid grid-cols-1 gap-x-3 gap-y-2 text-xs min-[380px]:grid-cols-2"><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Deadline</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{deadlineLabel(tender.submission_deadline)}</dd></div><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Decision status</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{decisionLabel(tender.status)}</dd></div></dl>
+          <dl className="grid grid-cols-1 gap-x-3 gap-y-2 text-xs min-[380px]:grid-cols-2"><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Deadline</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{deadlineLabel(tender.submission_deadline)}</dd></div><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Decision status</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{decisionLabel(tender)}</dd></div></dl>
+          {rowActions(tender)}
         </article>)}</div>
       </> : <p className="px-5 py-12 text-center text-sm text-[var(--betanor-muted)]">{query || statusFilter !== "all" || categoryFilter !== "all" || sourceFilter !== "all" ? "No tenders match these filters." : "No tenders are registered yet."}</p>}
 
@@ -194,6 +307,20 @@ export function TenderManagementPanel({
       </nav>
     </Card>
 
-    {viewTender ? <TenderViewDialog tender={viewTender} canEdit={canEdit} canDelete={canDelete} isDeleting={deletingTenderId === viewTender.id} onClose={() => setViewTender(null)} onDelete={(tender) => void deleteTender(tender as Tender)} /> : null}
+    {viewTender ? <TenderViewDialog
+      tender={viewTender}
+      canEdit={canEdit}
+      canDelete={canDelete}
+      canDecide={canDecide}
+      canArchive={canArchive}
+      canRestore={canRestore}
+      isDeleting={deletingTenderId === viewTender.id}
+      isProcessing={processingTenderId === viewTender.id}
+      onClose={() => setViewTender(null)}
+      onDelete={(tender) => void deleteTender(tender as Tender)}
+      onDecision={(tender, decision) => void decideTender(tender as Tender, decision)}
+      onArchive={(tender) => void archiveTender(tender as Tender)}
+      onRestore={(tender) => void restoreTender(tender as Tender)}
+    /> : null}
   </>;
 }

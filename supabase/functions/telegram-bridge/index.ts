@@ -240,6 +240,7 @@ function portalUrl(accountType: string, payload: Record<string, unknown>, ticket
   const route = workspaceRoutes[entityType];
   if (!route) return "https://betanor.et/workspace";
   const routeOnlyTypes = new Set(["leave_request", "payroll_cycle", "payslip", "rfq", "chat_conversation"]);
+  if (entityType === "tender" && safeEntityId) return `https://betanor.et/workspace/tenders/${safeEntityId}`;
   return `https://betanor.et${route}${safeEntityId && !routeOnlyTypes.has(entityType) ? `/${safeEntityId}` : ""}`;
 }
 
@@ -364,6 +365,17 @@ function notificationText(row: NotificationRow, accountType: string) {
   const ticketId = clean(payload.ticket_id, 64);
   const conversationId = clean(payload.conversation_id, 64);
   const event = row.event_type.toUpperCase();
+  if (event.startsWith("TENDER_")) {
+    const title = clean(payload.notification_title, 200);
+    const details = clean(payload.notification_body, 3000)
+      .split("\n")
+      .filter((line) => !line.trim().toLowerCase().startsWith("open:"))
+      .join("\n");
+    return {
+      text: [title, details].filter(Boolean).join("\n"),
+      url: portalUrl(accountType, payload, ticketId || undefined, conversationId || undefined),
+    };
+  }
   const prefix = ticketNumber ? `${ticketNumber}: ` : "";
   const eventText: Record<string, string> = {
     TASK_ASSIGNED: "A new task has been assigned to you.",

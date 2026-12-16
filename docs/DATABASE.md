@@ -196,10 +196,17 @@ Guarantee expiry, responsible-user, tender deadline, and status indexes support
 the role dashboards without loading the full register.
 
 The `tender_delete` policy permits permanent deletion only while `status =
-'DRAFT'` and the actor has `tender.delete` in the tender's workspace. A database
-trigger independently rejects deletion of every other status and prevents
-removing a draft while a checklist attachment is still linked. Submitted
-tenders also remain protected by the existing immutable-submission trigger.
+'DRAFT'`, the tender is active and undecided, and the actor has `tender.delete`
+in the tender's workspace. A database trigger independently rejects deletion
+of archived or decided tenders and prevents removing a draft while a checklist
+attachment is still linked. Submitted tenders also remain protected by the
+existing immutable-submission trigger. `tender_decision_history` stores
+append-only GO/NO-GO/archive/restore events; `tenders.decision_status` and
+archive metadata expose the current state. Narrow authenticated RPCs validate
+permissions and are the only path for those state transitions. The existing
+`tender_reminder_events` table also stores unique, deadline-specific reminder
+jobs with their scheduled time and delivery state; a Supabase Cron worker
+creates Noren notifications and lets the Telegram outbox dispatch asynchronously.
 
 Payroll edits remain in the existing `payroll_cycles`/`payslips` model. The
 application spreadsheet editor updates only draft/submitted, unpublished slips;

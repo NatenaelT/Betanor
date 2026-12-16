@@ -124,6 +124,7 @@ export function TenderRegistrationForm({
 }) {
   const [seed, setSeed] = useState<TenderValues>(tender ?? {});
   const [formKey, setFormKey] = useState(0);
+  const [sourceType, setSourceType] = useState(() => text(tender?.source_type) || "MANUAL");
   const [crawlerJson, setCrawlerJson] = useState("");
   const [sourceDataJson, setSourceDataJson] = useState(() => {
     const value = tender?.source_data;
@@ -145,6 +146,7 @@ export function TenderRegistrationForm({
       const parsed: unknown = JSON.parse(crawlerJson);
       const values = importValues(parsed);
       setSeed((current) => ({ ...current, ...values }));
+      setSourceType("CRAWLED");
       setSourceDataJson(JSON.stringify(parsed));
       setFormKey((key) => key + 1);
       setMessage("Crawler fields populated. Review and complete them before saving.");
@@ -226,6 +228,7 @@ export function TenderRegistrationForm({
   }
 
   return <form key={formKey} onSubmit={(event) => void save(event)} className="space-y-3">
+    <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-[var(--betanor-blue)]">Fields marked <span className="font-bold text-rose-600">*</span> are required. Other fields are optional. Crawler imports must include their original source URL.</p>
     {mode === "create" ? <details className="rounded-xl border border-dashed border-[var(--betanor-border)] bg-slate-50/70">
       <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[var(--betanor-blue)]">Import crawled tender data</summary>
       <div className="space-y-3 border-t border-[var(--betanor-border)] p-4">
@@ -242,13 +245,17 @@ export function TenderRegistrationForm({
       <div><FieldLabel htmlFor="tender-org">Procuring organization</FieldLabel><Input id="tender-org" name="procuring_organization" maxLength={240} defaultValue={defaultValue("procuring_organization")} /></div>
       <div><FieldLabel htmlFor="tender-category">Category</FieldLabel><select id="tender-category" name="category" defaultValue={defaultValue("category", "Other")} className="min-h-10 w-full rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm">{tenderCategories.map((category) => <option key={category} value={category}>{category}</option>)}</select></div>
       <div><FieldLabel htmlFor="tender-type">Tender type</FieldLabel><Input id="tender-type" name="tender_type" maxLength={120} defaultValue={defaultValue("tender_type")} placeholder="Open tender, RFQ, framework…" /></div>
-      {mode === "create" ? <div><FieldLabel required htmlFor="tender-source">Registration source</FieldLabel><select id="tender-source" name="source_type" required defaultValue={defaultValue("source_type", "MANUAL")} className="min-h-10 w-full rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm"><option value="MANUAL">Manual registration</option><option value="CRAWLED">Crawler import</option></select></div> : <input type="hidden" name="source_type" value={defaultValue("source_type", "MANUAL")} />}
+      {mode === "create" ? <div><FieldLabel required htmlFor="tender-source">Registration source</FieldLabel><select id="tender-source" name="source_type" required value={sourceType} onChange={(event) => setSourceType(event.target.value)} className="min-h-10 w-full rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm"><option value="MANUAL">Manual registration</option><option value="CRAWLED">Crawler import</option></select></div> : <input type="hidden" name="source_type" value={defaultValue("source_type", "MANUAL")} />}
       <div className="sm:col-span-2"><FieldLabel htmlFor="tender-description">Description / scope</FieldLabel><textarea id="tender-description" name="description" rows={3} maxLength={10000} defaultValue={defaultValue("description")} className="w-full rounded-lg border border-[var(--betanor-border)] px-3 py-2 text-sm" /></div>
       {mode === "create" ? <>
         <div><FieldLabel htmlFor="tender-source-name">Source name</FieldLabel><Input id="tender-source-name" name="source_name" maxLength={160} defaultValue={defaultValue("source_name")} placeholder="e.g. procurement portal" /></div>
         <div><FieldLabel htmlFor="tender-source-id">Crawler record ID</FieldLabel><Input id="tender-source-id" name="source_record_id" maxLength={200} defaultValue={defaultValue("source_record_id")} /></div>
-        <div className="sm:col-span-2"><FieldLabel htmlFor="tender-source-url">Source URL</FieldLabel><Input id="tender-source-url" name="source_url" type="url" maxLength={1000} defaultValue={defaultValue("source_url")} placeholder="https://…" /></div>
-      </> : <><input type="hidden" name="source_name" value={defaultValue("source_name")} /><input type="hidden" name="source_record_id" value={defaultValue("source_record_id")} /><input type="hidden" name="source_url" value={defaultValue("source_url")} /></>}
+        <div className="sm:col-span-2"><FieldLabel required={sourceType === "CRAWLED"} htmlFor="tender-source-url">Original tender source URL {sourceType === "MANUAL" ? "(optional)" : ""}</FieldLabel><Input id="tender-source-url" name="source_url" type="url" required={sourceType === "CRAWLED"} maxLength={1000} defaultValue={defaultValue("source_url")} placeholder="https://…" /></div>
+      </> : <>
+        <div><FieldLabel htmlFor="tender-source-name-edit">Source name (optional)</FieldLabel><Input id="tender-source-name-edit" name="source_name" maxLength={160} defaultValue={defaultValue("source_name")} /></div>
+        <div><FieldLabel htmlFor="tender-source-id-edit">Crawler record ID (optional)</FieldLabel><Input id="tender-source-id-edit" name="source_record_id" maxLength={200} defaultValue={defaultValue("source_record_id")} /></div>
+        <div className="sm:col-span-2"><FieldLabel required={sourceType === "CRAWLED"} htmlFor="tender-source-url-edit">Original tender source URL {sourceType === "MANUAL" ? "(optional)" : ""}</FieldLabel><Input id="tender-source-url-edit" name="source_url" type="url" required={sourceType === "CRAWLED"} maxLength={1000} defaultValue={defaultValue("source_url")} placeholder="https://…" /></div>
+      </>}
     </Section>
 
     <Section title="Procurement Details" hint="Method, region, and contract context.">

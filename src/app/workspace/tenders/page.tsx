@@ -10,6 +10,7 @@ import { resolveWorkspace } from "@/lib/workspace-context";
 export const dynamic = "force-dynamic";
 
 const pageSizes = new Set([10, 25, 50, 100]);
+const tenderViews = new Set(["all", "drafts", "management", "archived"]);
 const sortColumns: Record<string, string> = {
   deadline: "submission_deadline",
   title: "title",
@@ -35,16 +36,21 @@ export default async function TendersPage({ searchParams }: {
   const requestedCategory = single(params.category);
   const category = (tenderCategories as readonly string[]).includes(requestedCategory) ? requestedCategory : "all";
   const source = ["MANUAL", "CRAWLED"].includes(single(params.source).toUpperCase()) ? single(params.source).toUpperCase() : "all";
+  const view = tenderViews.has(single(params.view)) ? single(params.view) : "all";
   const sort = Object.hasOwn(sortColumns, single(params.sort)) ? single(params.sort) : "deadline";
   const direction = single(params.direction) === "asc" ? "asc" : "desc";
   const access = await resolveWorkspace(supabase);
   if (!access.workspaceId || (!access.permissions.has("tender.read") && !access.permissions.has("tender.view_all"))) redirect("/workspace");
 
   let registerQuery = supabase.from("tenders")
-    .select("id,reference_number,title,procuring_organization,status,submission_deadline,estimated_value,currency_code,source_type,source_name,category,ai_compatibility_score", { count: "exact" })
+    .select("id,reference_number,title,procuring_organization,status,decision_status,decision_reason,decision_by,decision_at,archived_at,archived_by,archive_reason,archived_previous_status,submission_deadline,estimated_value,currency_code,source_type,source_name,category,ai_compatibility_score", { count: "exact" })
     .eq("workspace_id", access.workspaceId)
     .order(sortColumns[sort], { ascending: direction === "asc", nullsFirst: false })
     .order("id", { ascending: true });
+  if (view === "drafts") registerQuery = registerQuery.in("status", ["DRAFT", "GO_NO_GO"]).is("archived_at", null);
+  else if (view === "management") registerQuery = registerQuery.not("status", "in", '("DRAFT","GO_NO_GO","CANCELLED")').is("archived_at", null);
+  else if (view === "archived") registerQuery = registerQuery.not("archived_at", "is", null);
+  else registerQuery = registerQuery.is("archived_at", null);
   if (search) registerQuery = registerQuery.or(`reference_number.ilike.%${search}%,title.ilike.%${search}%,procuring_organization.ilike.%${search}%`);
   if (status !== "all") registerQuery = registerQuery.eq("status", status);
   if (category !== "all") registerQuery = registerQuery.eq("category", category);
@@ -52,9 +58,9 @@ export default async function TendersPage({ searchParams }: {
 
   const [register, openCount, deadlineCount, submittedCount, departmentsResult] = await Promise.all([
     registerQuery.range((requestedPage - 1) * pageSize, requestedPage * pageSize - 1),
-    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).not("status", "in", '("SUBMITTED","AWARDED","LOST","CANCELLED")'),
-    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).not("submission_deadline", "is", null),
-    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).in("status", ["SUBMITTED", "AWARDED"]),
+    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).not("status", "in", '("SUBMITTED","UNDER_EVALUATION","AWARDED","LOST","CANCELLED")'),
+    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).gt("submission_deadline", new Date().toISOString()),
+    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).in("status", ["SUBMITTED", "AWARDED"]),
     access.permissions.has("tender.create") || access.permissions.has("tender.edit")
       ? supabase.from("departments").select("id,name").eq("workspace_id", access.workspaceId).eq("status", "active").order("name")
       : Promise.resolve({ data: [] }),
@@ -70,6 +76,7 @@ export default async function TendersPage({ searchParams }: {
     if (status !== "all") redirectQuery.set("status", status);
     if (category !== "all") redirectQuery.set("category", category);
     if (source !== "all") redirectQuery.set("source", source);
+    if (view !== "all") redirectQuery.set("view", view);
     redirectQuery.set("sort", sort);
     redirectQuery.set("direction", direction);
     redirect(`/workspace/tenders?${redirectQuery.toString()}`);
@@ -86,6 +93,10 @@ export default async function TendersPage({ searchParams }: {
       canCreate={access.permissions.has("tender.create")}
       canEdit={access.permissions.has("tender.edit")}
       canDelete={access.permissions.has("tender.delete")}
+      canDecide={access.permissions.has("tender.decide")}
+      canArchive={access.permissions.has("tender.archive")}
+      canRestore={access.permissions.has("tender.restore")}
+      viewFilter={view}
       query={search}
       statusFilter={status}
       categoryFilter={category}

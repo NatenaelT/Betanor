@@ -67,12 +67,17 @@ export async function GET(request: Request) {
   const ascending = url.searchParams.get("direction") === "asc";
   const category = clean(url.searchParams.get("category"));
   const source = clean(url.searchParams.get("source")).toUpperCase();
+  const view = clean(url.searchParams.get("view")).toLowerCase();
 
   let query = supabase.from("tenders")
-    .select("id,reference_number,title,procuring_organization,status,submission_deadline,estimated_value,currency_code,owner_id,updated_at,source_type,source_name,category,ai_compatibility_score", { count: "exact" })
+    .select("id,reference_number,title,procuring_organization,status,decision_status,decision_reason,decision_by,decision_at,archived_at,archived_by,archive_reason,archived_previous_status,submission_deadline,estimated_value,currency_code,owner_id,updated_at,source_type,source_name,category,ai_compatibility_score", { count: "exact" })
     .eq("workspace_id", access.workspaceId)
     .order(column, { ascending, nullsFirst: false })
     .order("id", { ascending: true });
+  if (view === "drafts") query = query.in("status", ["DRAFT", "GO_NO_GO"]).is("archived_at", null);
+  else if (view === "management") query = query.not("status", "in", '("DRAFT","GO_NO_GO","CANCELLED")').is("archived_at", null);
+  else if (view === "archived") query = query.not("archived_at", "is", null);
+  else query = query.is("archived_at", null);
   if (term) query = query.or(`reference_number.ilike.%${term}%,title.ilike.%${term}%,procuring_organization.ilike.%${term}%`);
   if (status) query = query.eq("status", status);
   if (category && category.length <= 100) query = query.eq("category", category);

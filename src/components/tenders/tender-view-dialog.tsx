@@ -20,6 +20,7 @@ type Attachment = {
 };
 
 type TenderRecord = Record<string, unknown> & { id: string; title: string; reference_number: string; status: string };
+type DecisionHistoryItem = { id: string; action: string; reason?: string | null; previous_status: string; new_status: string; actor_name: string; acted_at: string };
 
 function value(tender: TenderRecord, key: string) {
   const value = tender[key];
@@ -51,22 +52,37 @@ export function TenderViewDialog({
   tender: initialTender,
   canEdit,
   canDelete,
+  canDecide,
+  canArchive,
+  canRestore,
   isDeleting,
+  isProcessing,
   onClose,
   onDelete,
+  onDecision,
+  onArchive,
+  onRestore,
 }: {
   tender: TenderRecord;
   canEdit: boolean;
   canDelete: boolean;
+  canDecide: boolean;
+  canArchive: boolean;
+  canRestore: boolean;
   isDeleting: boolean;
+  isProcessing: boolean;
   onClose: () => void;
   onDelete: (tender: TenderRecord) => void;
+  onDecision: (tender: TenderRecord, decision: "GO" | "NO_GO") => void;
+  onArchive: (tender: TenderRecord) => void;
+  onRestore: (tender: TenderRecord) => void;
 }) {
   const [tender, setTender] = useState(initialTender);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<Attachment | null>(null);
+  const [decisionHistory, setDecisionHistory] = useState<DecisionHistoryItem[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -77,6 +93,7 @@ export function TenderViewDialog({
         if (!active) return;
         setTender(data.tender as TenderRecord);
         setAttachments((data.requirements ?? []).filter((row: Attachment) => Boolean(row.attachment_path)));
+        setDecisionHistory((data.decisionHistory ?? []) as DecisionHistoryItem[]);
       })
       .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Tender details could not be loaded."); })
       .finally(() => { if (active) setLoading(false); });
@@ -90,19 +107,35 @@ export function TenderViewDialog({
     ? tender.source_data as Record<string, unknown>
     : null;
   const hasScore = typeof tender.ai_compatibility_score === "number" || typeof tender.ai_compatibility_score === "string";
-  const decision = tender.status === "GO_NO_GO" ? "Decision pending" : tender.status === "DRAFT" ? "Not started" : "Not recorded separately";
+  const isArchived = Boolean(tender.archived_at);
+  const sourceUrl = typeof tender.source_url === "string" ? tender.source_url : "";
+  const safeSourceUrl = (() => {
+    try {
+      const parsed = new URL(sourceUrl);
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : "";
+    } catch {
+      return "";
+    }
+  })();
+  const decisionStatus = String(tender.decision_status ?? "PENDING");
+  const canMakeDecision = canDecide && !isArchived && decisionStatus === "PENDING" && ["DRAFT", "GO_NO_GO"].includes(tender.status);
+  const canManuallyArchive = canArchive && !isArchived && !["SUBMITTED", "UNDER_EVALUATION", "AWARDED", "LOST", "CANCELLED"].includes(tender.status);
+  const decision = decisionStatus === "GO" ? "GO · In progress" : decisionStatus === "NO_GO" ? "NO-GO · Archived" : tender.status === "GO_NO_GO" ? "Decision pending" : tender.status === "DRAFT" ? "Not started" : "Not recorded";
 
   return <Modal title="Registered tender details" onClose={onClose} className="max-w-5xl">
     <div className="flex flex-col gap-4 border-b border-[var(--betanor-border)] pb-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2"><Badge tone={tender.status === "SUBMITTED" ? "success" : tender.status === "DRAFT" ? "draft" : "info"}>{tender.status.replaceAll("_", " ")}</Badge><span className="text-xs text-[var(--betanor-muted)]">{tender.reference_number}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><Badge tone={isArchived ? "draft" : tender.status === "SUBMITTED" ? "success" : tender.status === "DRAFT" ? "draft" : "info"}>{isArchived ? "ARCHIVED" : tender.status.replaceAll("_", " ")}</Badge><span className="text-xs text-[var(--betanor-muted)]">{tender.reference_number}</span></div>
         <h2 className="mt-2 break-words text-xl font-semibold text-[var(--betanor-navy)]">{tender.title}</h2>
         <p className="mt-1 text-sm text-[var(--betanor-muted)]">{value(tender, "procuring_organization")}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {canEdit && tender.status !== "SUBMITTED" ? <Link href={`/workspace/tenders/${tender.id}?edit=1`} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--betanor-border)] px-3 text-sm font-semibold text-[var(--betanor-blue)] hover:bg-slate-50">Edit</Link> : null}
-        {canDelete && tender.status === "DRAFT" ? <Button type="button" variant="danger" size="sm" disabled={isDeleting} onClick={() => onDelete(tender)}>{isDeleting ? "Deleting…" : "Delete draft"}</Button> : null}
-        <Link href={`/workspace/tenders/${tender.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-[var(--betanor-navy)] px-3 text-sm font-semibold text-white hover:opacity-90">{canEdit && tender.status === "GO_NO_GO" ? "Continue Go/No-Go" : "Open tender workflow"}</Link>
+        {canEdit && !isArchived && tender.status !== "SUBMITTED" ? <Link href={`/workspace/tenders/${tender.id}?edit=1`} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--betanor-border)] px-3 text-sm font-semibold text-[var(--betanor-blue)] hover:bg-slate-50">Edit</Link> : null}
+        {canMakeDecision ? <><Button type="button" variant="secondary" size="sm" disabled={isProcessing} onClick={() => onDecision(tender, "GO")}>GO</Button><Button type="button" variant="outline" size="sm" disabled={isProcessing} className="border-rose-200 text-rose-800 hover:bg-rose-50" onClick={() => onDecision(tender, "NO_GO")}>NO-GO</Button></> : null}
+        {canDelete && !isArchived && tender.status === "DRAFT" && tender.decision_status === "PENDING" ? <Button type="button" variant="danger" size="sm" disabled={isDeleting || isProcessing} onClick={() => onDelete(tender)}>{isDeleting ? "Deleting…" : "Delete draft"}</Button> : null}
+        {canManuallyArchive ? <Button type="button" variant="outline" size="sm" disabled={isProcessing} onClick={() => onArchive(tender)}>Archive</Button> : null}
+        {isArchived && canRestore ? <Button type="button" variant="secondary" size="sm" disabled={isProcessing} onClick={() => onRestore(tender)}>Restore</Button> : null}
+        {!isArchived ? <Link href={`/workspace/tenders/${tender.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-[var(--betanor-navy)] px-3 text-sm font-semibold text-white hover:opacity-90">{canEdit && tender.status === "GO_NO_GO" ? "Continue Go/No-Go" : "Open tender workflow"}</Link> : null}
       </div>
     </div>
 
@@ -114,6 +147,7 @@ export function TenderViewDialog({
         ["Source name", value(tender, "source_name")], ["Source record ID", value(tender, "source_record_id")],
         ["Source URL", value(tender, "source_url")], ["Description / scope", value(tender, "description")],
       ]} />
+      {safeSourceUrl ? <p className="px-1 text-sm"><a href={safeSourceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--betanor-blue)] underline underline-offset-2">Open original tender source ↗</a></p> : null}
       <Section title="Procurement Details" rows={[
         ["Method", value(tender, "procurement_method")], ["Region / delivery location", value(tender, "procurement_region")],
         ["Contract duration", value(tender, "contract_duration")],
@@ -138,12 +172,15 @@ export function TenderViewDialog({
 
       <section className="rounded-xl border border-[var(--betanor-border)] p-4 sm:p-5">
         <h3 className="font-semibold text-[var(--betanor-navy)]">AI Assessment & Go/No-Go</h3>
-        <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div><dt className="text-xs font-semibold text-[var(--betanor-muted)]">AI compatibility score</dt><dd className="mt-1 text-sm">{hasScore ? `${Number(tender.ai_compatibility_score).toFixed(1)}%` : "Not assessed"}</dd></div>
-          <div><dt className="text-xs font-semibold text-[var(--betanor-muted)]">Registration status</dt><dd className="mt-1 text-sm">{tender.status.replaceAll("_", " ")}</dd></div>
+          <div><dt className="text-xs font-semibold text-[var(--betanor-muted)]">Registration status</dt><dd className="mt-1 text-sm">{isArchived ? "ARCHIVED" : tender.status.replaceAll("_", " ")}</dd></div>
           <div><dt className="text-xs font-semibold text-[var(--betanor-muted)]">Go/No-Go decision</dt><dd className="mt-1 text-sm">{decision}</dd></div>
+          <div><dt className="text-xs font-semibold text-[var(--betanor-muted)]">Decision date</dt><dd className="mt-1 text-sm">{dateValue(tender.decision_at)}</dd></div>
         </dl>
         {assessment ? <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs text-[var(--betanor-text)]">{JSON.stringify(assessment, null, 2)}</pre> : <p className="mt-3 text-xs text-[var(--betanor-muted)]">No AI assessment is stored for this tender. The existing workflow status above is shown without alteration.</p>}
+        {tender.decision_reason || tender.archive_reason ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-[var(--betanor-text)]"><span className="font-semibold">Decision / archive reason:</span> {String(tender.decision_reason || tender.archive_reason)}</p> : null}
+        {decisionHistory.length ? <div className="mt-4 border-t border-[var(--betanor-border)] pt-3"><h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--betanor-muted)]">Decision history</h4><ol className="mt-2 space-y-2">{decisionHistory.map((item) => <li key={item.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-[var(--betanor-text)]"><span className="font-semibold">{item.action.replaceAll("_", " ")}</span><span> · {item.actor_name} · {dateValue(item.acted_at)}</span>{item.reason ? <p className="mt-1 whitespace-pre-wrap break-words">{item.reason}</p> : null}</li>)}</ol></div> : null}
       </section>
 
       <section className="rounded-xl border border-[var(--betanor-border)] p-4 sm:p-5">

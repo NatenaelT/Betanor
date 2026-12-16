@@ -43,11 +43,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (error) return NextResponse.json({ error: "Tender details could not be loaded." }, { status: 400 });
   if (!tender) return NextResponse.json({ error: "Tender not found or not available to your role." }, { status: 404 });
 
-  const { data: requirements, error: requirementsError } = await supabase.from("tender_requirements")
-    .select("id,title,description,category,is_mandatory,is_complete,attachment_path,attachment_file_name,attachment_mime_type,attachment_size_bytes")
-    .eq("tender_id", id).order("sort_order");
+  const [{ data: requirements, error: requirementsError }, { data: decisionHistory }] = await Promise.all([
+    supabase.from("tender_requirements")
+      .select("id,title,description,category,is_mandatory,is_complete,attachment_path,attachment_file_name,attachment_mime_type,attachment_size_bytes")
+      .eq("tender_id", id).order("sort_order"),
+    supabase.from("tender_decision_history")
+      .select("id,action,reason,previous_status,new_status,previous_archive_state,new_archive_state,actor_name,acted_at")
+      .eq("tender_id", id).order("acted_at", { ascending: false }),
+  ]);
   if (requirementsError) return NextResponse.json({ error: "Tender attachments could not be loaded." }, { status: 400 });
-  return NextResponse.json({ tender, requirements: requirements ?? [] });
+  return NextResponse.json({ tender, requirements: requirements ?? [], decisionHistory: decisionHistory ?? [] });
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -57,6 +62,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!access.isActive || !access.workspaceId || !access.permissions.has("tender.edit")) {
     return NextResponse.json({ error: "Tender edit permission is required." }, { status: 403 });
   }
+
+  const { data: existingTender, error: existingTenderError } = await supabase.from("tenders")
+    .select("id,archived_at")
+    .eq("id", id).eq("workspace_id", access.workspaceId).maybeSingle();
+  if (existingTenderError) return NextResponse.json({ error: "Tender details could not be checked safely." }, { status: 400 });
+  if (!existingTender) return NextResponse.json({ error: "Tender not found or not available to your role." }, { status: 404 });
+  if (existingTender.archived_at) return NextResponse.json({ error: "Restore this archived tender before editing it." }, { status: 409 });
 
   const body = (await request.json().catch(() => ({}))) as PatchBody;
   const patch: Record<string, unknown> = {};
@@ -229,12 +241,12 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   const { data: tender } = await supabase
     .from("tenders")
-    .select("id,status")
+    .select("id,status,archived_at")
     .eq("id", id)
     .eq("workspace_id", access.workspaceId)
     .maybeSingle();
   if (!tender) return NextResponse.json({ error: "Tender not found or not available to your role." }, { status: 404 });
-  if (tender.status !== "DRAFT") return NextResponse.json({ error: "Only draft tenders can be deleted. Update or cancel other tenders to preserve their history." }, { status: 409 });
+  if (tender.status !== "DRAFT" || tender.archived_at) return NextResponse.json({ error: "Only undecided active draft tenders can be permanently deleted. Archive other tenders to preserve their history." }, { status: 409 });
 
   const { data: attachments, error: attachmentQueryError } = await supabase
     .from("tender_requirements")
@@ -253,10 +265,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     .eq("workspace_id", access.workspaceId);
 
   if (error) {
-    const submittedLock = error.message.toLowerCase().includes("immutable") || error.message.toLowerCase().includes("only draft tenders");
+    const submittedLock = error.message.toLowerCase().includes("immutable") || error.message.toLowerCase().includes("only undecided active draft tenders");
     const blockedByRelatedRecord = error.code === "23503";
     const message = submittedLock
-      ? "Only draft tenders can be deleted. Update or cancel other tenders to preserve their history."
+      ? "Only undecided active draft tenders can be permanently deleted. Archive other tenders to preserve their history."
       : blockedByRelatedRecord
         ? "This tender still has related records that must be resolved before deletion."
         : "Tender deletion failed. Please try again or contact an administrator.";
