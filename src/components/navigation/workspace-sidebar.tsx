@@ -19,6 +19,15 @@ const iconByLabel: Record<string, string> = {
   "Users & access": "users", "Departments & positions": "departments", "Help & user manual": "help", "Programmer guide": "guide",
 };
 
+const iconById: Record<string, string> = {
+  "employment-agreements": "employment-agreement",
+  "employment-performance": "performance",
+  shortlisting: "shortlisting",
+  interviews: "interview",
+  "vacancy-templates": "template",
+  "employment-statutory-rules": "statutory",
+};
+
 const sectionIconById: Record<string, string> = {
   start: "modules",
   people: "employee",
@@ -50,6 +59,12 @@ function NavIcon({ name, className }: { name: string; className?: string }) {
     case "leave": return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18m-13 4h4m-4 3h7" /></svg>;
     case "recruitment": return <svg {...common}><circle cx="9" cy="8" r="3" /><path d="M3 20v-1a6 6 0 0 1 12 0v1m3-12h4m-2-2v4m-2 7h4m-4 3h4" /></svg>;
     case "payroll": return <svg {...common}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h3m3 0h4m-10 4h2m3 0h5" /></svg>;
+    case "employment-agreement": return <svg {...common}><path d="M6 3h8l5 5v7"/><path d="M14 3v5h5M8 12h6m-6 4h4"/><path d="m15 18 2 2 4-5"/><path d="M5 3v18"/></svg>;
+    case "performance": return <svg {...common}><path d="M4 19V5m0 14h16"/><path d="m7 15 3-4 3 2 5-7"/><path d="M16 4h4v4"/><circle cx="10" cy="11" r="1" fill="currentColor"/></svg>;
+    case "shortlisting": return <svg {...common}><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8 10h5m-5 4h4"/><path d="m14 16 2 2 4-5"/></svg>;
+    case "interview": return <svg {...common}><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m2-5a4 4 0 0 1 4 4v1"/><path d="M7 8h.01m4 0h.01"/></svg>;
+    case "template": return <svg {...common}><path d="M5 3h9l5 5v13H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5M8 13h8m-8 4h5"/><path d="M18 13v6m-3-3h6"/></svg>;
+    case "statutory": return <svg {...common}><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8m-8 4h2m4 0h2m-8 4h2m4 0h2m-8 3h8"/><path d="M12 3v4"/></svg>;
     case "kpi": return <svg {...common}><path d="M4 19V5m0 14h16" /><path d="m7 15 4-4 3 2 5-7" /><circle cx="19" cy="6" r="1" fill="currentColor" /></svg>;
     case "projects": return <svg {...common}><rect x="3" y="5" width="18" height="15" rx="2" /><path d="M8 5V3h8v2M3 10h18m-12 4h6" /></svg>;
     case "tasks": return <svg {...common}><path d="m4 7 2 2 4-4M12 7h8M4 15l2 2 4-4m2 2h8" /></svg>;
@@ -130,7 +145,7 @@ function NavigationContents({
           {expanded || collapsed ? <div className="space-y-1">{visibleItems.map((item) => {
             const active = Boolean(item.href) && (item.href === "/workspace" ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`));
             const className = cn("group relative flex min-h-10 items-center gap-3 rounded-xl px-3 text-xs transition-colors", active ? "bg-[var(--betanor-nav-hover)] font-semibold text-[var(--betanor-nav-text)] shadow-sm" : "text-[var(--betanor-nav-text)]/75 hover:bg-[var(--betanor-nav-edge)]/10 hover:text-[var(--betanor-nav-edge)]", collapsed && "justify-center px-0");
-            const icon = <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg text-[var(--betanor-nav-text)]/65 transition-colors group-hover:bg-[var(--betanor-nav-edge)]/15 group-hover:text-[var(--betanor-nav-edge)]", active && "bg-[var(--betanor-nav-text)]/10 text-[var(--betanor-nav-edge)]")}><NavIcon name={iconByLabel[item.label] ?? "help"} className="size-[18px]" /></span>;
+            const icon = <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg text-[var(--betanor-nav-text)]/65 transition-colors group-hover:bg-[var(--betanor-nav-edge)]/15 group-hover:text-[var(--betanor-nav-edge)]", active && "bg-[var(--betanor-nav-text)]/10 text-[var(--betanor-nav-edge)]")}><NavIcon name={iconById[item.id] ?? iconByLabel[item.label] ?? "help"} className="size-[18px]" /></span>;
             const content = <>{icon}<span className={cn("min-w-0 flex-1", collapsed && "sr-only")}><span className="block truncate">{item.label}</span>{item.description ? <span className="mt-0.5 block truncate text-[10px] font-normal text-[var(--betanor-nav-text)]/50">{item.description}</span> : null}</span>{active && !collapsed ? <span className="mr-1 size-1.5 rounded-full bg-[var(--betanor-nav-edge)]" /> : null}</>;
             return item.href ? <Link key={item.label} href={item.href} aria-label={collapsed ? item.label : undefined} title={collapsed ? item.label : undefined} className={className} onClick={close}>{content}</Link> : <span key={item.label} className={className} title={collapsed ? item.label : undefined}>{content}</span>;
           })}</div> : null}
