@@ -61,9 +61,9 @@ export function EmploymentClauseTemplateManager({ templates: initial }: { templa
 
   const count = templates.length;
   return <section id="clause-library" className="space-y-4">
-    <Card className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5">
-      <div><h2 className="text-lg font-semibold text-[var(--betanor-navy)]">Reusable clause library</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--betanor-muted)]">Save different wording for each agreement field once. Choose a saved clause when preparing an agreement, or add one directly from its form.</p></div>
-      <Button type="button" onClick={() => openNew()}>Add clause template</Button>
+    <Card className="flex min-w-0 flex-col justify-between gap-3 overflow-hidden p-4 sm:flex-row sm:items-center sm:p-5">
+      <div className="min-w-0"><h2 className="text-lg font-semibold text-[var(--betanor-navy)]">Reusable clause library</h2><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--betanor-muted)]">Betanor General Trading P.L.C. · Ethiopia. Five starting options are provided for each of the nine agreement fields, with wording subject to applicable Ethiopian law. Select and tailor a clause for each employee agreement, or add your own reusable wording.</p></div>
+      <Button type="button" className="w-full shrink-0 sm:w-auto" onClick={() => openNew()}>Add clause template</Button>
     </Card>
     {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
     {notice ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p> : null}
