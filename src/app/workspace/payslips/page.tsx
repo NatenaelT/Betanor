@@ -9,8 +9,10 @@ import { FieldLabel, Input } from "@/components/ui/input";
 import { formatEtb, financeTone, titleCase } from "@/lib/finance";
 import { createClient } from "@/lib/supabase/server";
 import { resolveWorkspace } from "@/lib/workspace-context";
+import { compensationForCycle, effectiveRule, progressiveIncomeTax, proratedMonthlySalary, type PayrollTaxRule } from "@/lib/employment/payroll";
 
 export const dynamic = "force-dynamic";
+type EmploymentPayrollContract = { employee_id: string; contract_id: string; workflow_status: string; starts_on: string; ends_on: string | null; salary_amount: number | string | null; currency_code: string | null; employment_type: string; duration_type: string; compensation_model: string; pension_eligible: boolean; };
 
 function value(data: FormData, key: string) { return String(data.get(key) ?? "").trim(); }
 
@@ -26,14 +28,54 @@ async function generatePayroll(data: FormData) {
   if (existingCycle && (existingCycle.published_at || existingCycle.status !== "draft")) return;
   const { data: cycle, error } = existingCycle ? { data: existingCycle, error: null } : await supabase.from("payroll_cycles").insert({ workspace_id: access.workspaceId, period_start: periodStart, period_end: periodEnd, status: "draft" }).select("id,status,published_at").single();
   if (error || !cycle) return;
-  const { data: employees } = await supabase.from("employees").select("id,employment_status,employment_contracts(salary_amount,currency_code,status,starts_on,ends_on)").eq("workspace_id", access.workspaceId);
+  const { data: employees } = await supabase.from("employees").select("id,hire_date,employment_status").eq("workspace_id", access.workspaceId).eq("employment_status", "active");
+  const employeeIds = (employees ?? []).map((employee) => employee.id);
+  const [{ data: contractRows }, { data: compensationItems }, { data: commissionEntries }, { data: statutoryRows }] = await Promise.all([
+    employeeIds.length ? supabase.rpc("get_employment_compensation", { p_employee_ids: employeeIds }) : Promise.resolve({ data: [] as never[] }),
+    employeeIds.length ? supabase.from("employment_compensation_items").select("id,employee_id,contract_id,component_code,label,amount,currency_code,frequency,effective_from,effective_to,taxable,pensionable,status").in("employee_id", employeeIds).eq("status", "approved").lte("effective_from", periodEnd) : Promise.resolve({ data: [] as never[] }),
+    employeeIds.length ? supabase.from("employment_commission_entries").select("id,employee_id,contract_id,amount,earned_on,status,payslip_id").in("employee_id", employeeIds).eq("status", "approved").is("payslip_id", null).gte("earned_on", periodStart).lte("earned_on", periodEnd) : Promise.resolve({ data: [] as never[] }),
+    supabase.from("employment_statutory_rules").select("rule_code,effective_from,effective_to,values").eq("workspace_id", access.workspaceId).in("rule_code", ["monthly_employment_income_tax", "private_employee_pension"]).lte("effective_from", periodEnd),
+  ]);
+  const payrollContracts = (contractRows ?? []) as EmploymentPayrollContract[];
+  const rules = (statutoryRows ?? []) as PayrollTaxRule[];
+  const slipsToInsert: Array<Record<string, unknown>> = [];
   for (const employee of employees ?? []) {
-    if (employee.employment_status !== "active") continue;
-    const contracts = Array.isArray(employee.employment_contracts) ? employee.employment_contracts : [];
-    const contract = [...contracts].filter((item) => Number(item.salary_amount ?? 0) > 0 && String(item.starts_on) <= periodEnd && (!item.ends_on || String(item.ends_on) >= periodStart)).sort((a, b) => String(b.starts_on).localeCompare(String(a.starts_on)))[0];
+    const contracts = payrollContracts.filter((item) => item.employee_id === employee.id);
+    const contract = [...contracts].filter((item) => item.workflow_status === "active" && String(item.starts_on) <= periodEnd && (!item.ends_on || String(item.ends_on) >= periodStart)).sort((a, b) => String(b.starts_on).localeCompare(String(a.starts_on)))[0];
     if (!contract) continue;
-    const gross = Number(contract.salary_amount ?? 0);
-    await supabase.from("payslips").upsert({ payroll_cycle_id: cycle.id, employee_id: employee.id, gross_pay: gross, deductions: 0, net_pay: gross, currency_code: contract.currency_code || "ETB", status: "draft" }, { onConflict: "payroll_cycle_id,employee_id" });
+    const model = String(contract.compensation_model || "fixed_monthly");
+    if (!["fixed_monthly", "base_plus_commission", "commission_only", "mixed", "performance_bonus", "retainer"].includes(model)) continue;
+    const base = proratedMonthlySalary(Number(contract.salary_amount ?? 0), periodStart, periodEnd, String(contract.starts_on), contract.ends_on ? String(contract.ends_on) : null);
+    const items = (compensationItems ?? []).filter((item) => item.employee_id === employee.id && (!item.contract_id || item.contract_id === contract.contract_id) && (!item.effective_to || String(item.effective_to) >= periodStart));
+    let taxableAllowances = 0;
+    let nontaxableAllowances = 0;
+    let pensionableSalary = base;
+    for (const item of items) {
+      const amount = compensationForCycle(item, periodStart, periodEnd);
+      if (item.taxable) taxableAllowances += amount;
+      else nontaxableAllowances += amount;
+      if (item.pensionable) pensionableSalary += amount;
+    }
+    const employeeCommissions = (commissionEntries ?? []).filter((entry) => entry.employee_id === employee.id && (!entry.contract_id || entry.contract_id === contract.contract_id));
+    const commission = employeeCommissions.reduce((sum, entry) => sum + Number(entry.amount ?? 0), 0);
+    const gross = Math.round((base + taxableAllowances + nontaxableAllowances + commission + Number.EPSILON) * 100) / 100;
+    if (gross <= 0) continue;
+    const taxRule = effectiveRule(rules, "monthly_employment_income_tax", periodEnd);
+    const pensionRule = effectiveRule(rules, "private_employee_pension", periodEnd);
+    const incomeTax = progressiveIncomeTax(base + taxableAllowances + commission, taxRule.bands);
+    const daysEmployed = employee.hire_date ? Math.floor((new Date(`${periodEnd}T00:00:00Z`).getTime() - new Date(`${employee.hire_date}T00:00:00Z`).getTime()) / 86_400_000) : 0;
+    const pensionEligible = Boolean(contract.pension_eligible) && daysEmployed >= Number(pensionRule.applicable_after_days ?? 45);
+    const employeePension = pensionEligible ? Math.round((pensionableSalary * Number(pensionRule.employee_rate ?? 0) + Number.EPSILON) * 100) / 100 : 0;
+    slipsToInsert.push({ payroll_cycle_id: cycle.id, employee_id: employee.id, gross_pay: gross, deductions: incomeTax + employeePension, net_pay: Math.max(0, gross - incomeTax - employeePension), taxable_allowances: Math.round(taxableAllowances * 100) / 100, nontaxable_allowances: Math.round(nontaxableAllowances * 100) / 100, pensionable_salary: Math.round(pensionableSalary * 100) / 100, pension_eligible: Boolean(contract.pension_eligible), commission_total: Math.round(commission * 100) / 100, currency_code: contract.currency_code || "ETB", status: "draft" });
+  }
+  if (slipsToInsert.length) {
+    await supabase.from("payslips").upsert(slipsToInsert, { onConflict: "payroll_cycle_id,employee_id", ignoreDuplicates: true });
+    const { data: cycleSlips } = await supabase.from("payslips").select("id,employee_id").eq("payroll_cycle_id", cycle.id);
+    for (const slip of cycleSlips ?? []) {
+      for (const commission of (commissionEntries ?? []).filter((entry) => entry.employee_id === slip.employee_id && !entry.payslip_id)) {
+        await supabase.from("employment_commission_entries").update({ payslip_id: slip.id }).eq("id", commission.id).eq("status", "approved").is("payslip_id", null);
+      }
+    }
   }
   revalidatePath("/workspace/payslips");
 }
@@ -79,8 +121,8 @@ export default async function PayslipsPage() {
   if (!access.permissions.has("payroll.read_self") && !access.permissions.has("payroll.manage")) redirect("/workspace");
   const canManage = access.permissions.has("payroll.manage");
   const [cyclesResult, slipsResult, employeeResult] = await Promise.all([
-    canManage && access.workspaceId ? supabase.from("payroll_cycles").select("id,period_start,period_end,status,processed_at,published_at,email_dispatched_at,payslips(id,employee_id,gross_pay,deductions,net_pay,currency_code,status,employees(first_name,last_name,employee_number))").eq("workspace_id", access.workspaceId).order("period_start", { ascending: false }).limit(12) : Promise.resolve({ data: [] as never[] }),
-    supabase.from("payslips").select("id,gross_pay,deductions,net_pay,currency_code,status,published_at,payroll_cycles(period_start,period_end)").order("created_at", { ascending: false }).limit(30),
+    canManage && access.workspaceId ? supabase.from("payroll_cycles").select("id,period_start,period_end,status,processed_at,published_at,email_dispatched_at,payslips(id,employee_id,gross_pay,deductions,net_pay,taxable_allowances,nontaxable_allowances,commission_total,income_tax,employee_pension,employer_pension,other_deductions,currency_code,status,employees(first_name,last_name,employee_number))").eq("workspace_id", access.workspaceId).order("period_start", { ascending: false }).limit(12) : Promise.resolve({ data: [] as never[] }),
+    supabase.from("payslips").select("id,gross_pay,deductions,net_pay,taxable_allowances,nontaxable_allowances,commission_total,income_tax,employee_pension,employer_pension,other_deductions,currency_code,status,published_at,payroll_cycles(period_start,period_end)").order("created_at", { ascending: false }).limit(30),
     access.userId ? supabase.from("employees").select("id,employee_number,first_name,last_name").eq("profile_id", access.userId).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const today = new Date(); const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10); const lastOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString().slice(0, 10);

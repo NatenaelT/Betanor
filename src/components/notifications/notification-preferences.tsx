@@ -10,6 +10,7 @@ const categories = [
   { key: "chat", label: "Chats and messages", help: "Customer replies and internal conversations" },
   { key: "support", label: "Support", help: "Tickets, appointments and SLA updates" },
   { key: "work", label: "Tasks and projects", help: "Assignments and work updates" },
+  { key: "people", label: "People and agreements", help: "Employment agreements, reviews and HR reminders" },
   { key: "tenders", label: "Tenders", help: "Deadlines and proposal activity" },
   { key: "documents", label: "Letters and documents", help: "Correspondence and document updates" },
   { key: "finance", label: "Finance and payroll", help: "Financial and payslip updates" },

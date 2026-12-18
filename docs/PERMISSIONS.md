@@ -178,14 +178,38 @@ Migration `202609230001_it_support_managed_support.sql` adds `support.read`, `su
 - Customer support and staff collaboration share storage, not access. Customer RLS sees only its own support conversation and non-internal messages. Active staff granted `chat.internal.read` can use staff groups and roster-based direct chats; direct threads are limited by `chat_conversation_participants`. `chat.manage` controls customer-support administration and staff-group moderation/creation. Telegram group replies retain their dedicated authorization check. `start_internal_direct_chat` verifies same-workspace active staff identities and creates both participants atomically; no task or topic is required.
 
 The chat collaboration migration keeps presence and pinned activity workspace-scoped. `list_chat_staff_roster()` checks active staff plus `chat.manage` or `chat.internal.read`, returns only names/job titles/employee numbers, and never returns email addresses. `chat_staff_presence` has the same active-staff workspace restriction; its heartbeat RPC derives actor/workspace from the authenticated session. Authors can edit/delete their own customer/staff messages; `chat.manage` moderators may delete customer and staff replies in conversations they can access. Deletion redacts content and keeps an inaccessible revision audit. Archive/trash operations use an authenticated RPC; direct threads are participant-controlled, support administration requires `chat.manage`, and ticket-linked threads cannot be trashed. Chat task creation accepts a unique `@staffname` selection but still calls `create_task_with_assignee`, which enforces task assignment permissions and sends the normal notification. Project creation requires `project.manage`; chat access never grants broader task/project access.
-+
-+## Email permissions
-+
-+| Role scope | Read own/participant mail | Send from registered mailbox | Connect own mailbox / signature | Configure organization mail servers | Read all workspace mail |
-+|---|---:|---:|---:|---:|---:|
-+| Super Admin | Yes | Yes | Yes | Yes | Yes |
-+| Admin | Yes | Yes | Yes | Yes | Yes |
-+| Built-in staff roles | Yes | Yes | Yes | No | No |
-+| Customer roles | No | No | No | No | No |
-+
-+The application uses email.read, email.send, email.read_all, and email.manage. Mailbox connection and signature updates are self-scoped to the authenticated profile; a server trigger ensures the address matches auth.users.email. email.manage is required to change shared host/port/TLS/attachment-size settings; email.read_all separately controls workspace-wide message visibility. Encrypted credentials are not readable through normal table grants. Supabase RLS scopes standard staff reads to the sender/mailbox owner or a matched internal participant; only users with email.read_all can read all workspace messages. Customer users receive none of these permissions. Linking a message to a business record additionally relies on that record's existing RLS policy; no module permission bypass is added.
+
+## Email permissions
+
+| Role scope | Read own/participant mail | Send from registered mailbox | Connect own mailbox / signature | Configure organization mail servers | Read all workspace mail |
+|---|---:|---:|---:|---:|---:|
+| Super Admin | Yes | Yes | Yes | Yes | Yes |
+| Admin | Yes | Yes | Yes | Yes | Yes |
+| Built-in staff roles | Yes | Yes | Yes | No | No |
+| Customer roles | No | No | No | No | No |
+
+The application uses email.read, email.send, email.read_all, and email.manage. Mailbox connection and signature updates are self-scoped to the authenticated profile; a server trigger ensures the address matches auth.users.email. email.manage is required to change shared host/port/TLS/attachment-size settings; email.read_all separately controls workspace-wide message visibility. Encrypted credentials are not readable through normal table grants. Supabase RLS scopes standard staff reads to the sender/mailbox owner or a matched internal participant; only users with email.read_all can read all workspace messages. Customer users receive none of these permissions. Linking a message to a business record additionally relies on that record's existing RLS policy; no module permission bypass is added.
+
+## Employment agreements, compensation, and performance
+
+| Permission | Purpose | Typical grant |
+|---|---|---|
+| `employment.contract.read_self` | View own agreement/history | Employees |
+| `employment.contract.read_all` | Read workspace register | HR, management |
+| `employment.contract.manage` | Create/edit draft agreements | HR, admins |
+| `employment.contract.approve` | Approve agreements/amendments | HR managers, management |
+| `employment.contract.publish` | Generate/publish official documents | HR managers, admins |
+| `employment.contract.sign` | Record an authorized signature | Assigned signatory, selected admins |
+| `employment.contract.archive` | Suspend, complete, terminate, archive | HR managers, management |
+| `employment.template.manage` | Manage agreement and scope templates | HR, admins |
+| `employment.compensation.read` | Read compensation history | Finance, HR, management |
+| `employment.compensation.manage` | Draft/approve compensation changes | HR, finance approvers |
+| `employment.commission.manage` | Manage commission rules and entries | Finance, sales management |
+| `employment.deliverable.manage` | Assign/review contractual deliverables | Managers, HR |
+| `employment.performance.read_self` | Read own reviews | Employees |
+| `employment.performance.read_team` | Read team/department reviews | Team leads, management |
+| `employment.performance.manage` | Create, update, submit, approve reviews | HR, authorized managers |
+| `employment.reminder.manage` | Configure agreement, probation, deliverable, and review reminder offsets | Admin, HR managers |
+| `employment.statutory.manage` | Add future tax/pension rules | Finance manager, super admin |
+
+Signed agreements, approved compensation, approved reviews, published payroll, and paid commissions are protected by database workflow/RLS controls. Employee self-service is scoped to the linked employee. The salary column is not directly readable through Supabase; a permission-checked RPC supplies it to the employee and explicit compensation/payroll/HR readers. Version snapshots, amendment payloads, and private agreement files cannot bypass that rule.

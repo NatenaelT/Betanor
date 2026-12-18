@@ -91,7 +91,7 @@ export default async function LeavePage() {
   const workspaceId = profileData?.workspace_id ?? fallbackWorkspaces?.[0]?.id;
 
   const [{ data: ownEmployee }, { data: leaveTypes }, { data: requests, error }, { data: assignments }] = await Promise.all([
-    userId ? supabase.from("employees").select("id,first_name,last_name,employee_number,employment_contracts(salary_amount,currency_code,status,starts_on,ends_on)").eq("profile_id", userId).maybeSingle() : Promise.resolve({ data: null }),
+    userId ? supabase.from("employees").select("id,first_name,last_name,employee_number").eq("profile_id", userId).maybeSingle() : Promise.resolve({ data: null }),
     workspaceId ? supabase.from("leave_types").select("id,name,is_paid,annual_allowance").eq("workspace_id", workspaceId).order("name") : Promise.resolve({ data: [] as never[] }),
     supabase.from("leave_requests").select("id,employee_id,starts_on,ends_on,duration_days,reason,status,manager_approved_at,hr_approved_at,employees!leave_requests_employee_id_fkey(id,first_name,last_name,employee_number,manager_id),leave_types(name,is_paid,annual_allowance)").order("created_at", { ascending: false }),
     userId ? supabase.from("user_roles").select("roles(code)").eq("user_id", userId) : Promise.resolve({ data: [] as never[] }),
@@ -100,8 +100,8 @@ export default async function LeavePage() {
   const roleCodes = (assignments ?? []).map((x) => x.roles?.[0]?.code).filter(Boolean);
   const hrApprover = roleCodes.some((code) => ["SUPER_ADMIN", "ADMIN", "HR_MANAGER"].includes(code));
   const approvedDays = (requests ?? []).filter((r) => r.employee_id === ownEmployee?.id && r.status === "approved").reduce((sum, r) => sum + Number(r.duration_days || 0), 0);
-  const contracts = Array.isArray(ownEmployee?.employment_contracts) ? ownEmployee.employment_contracts : [];
-  const salaryContract = [...contracts].sort((a, b) => String(b.starts_on).localeCompare(String(a.starts_on)))[0];
+  const { data: ownCompensation } = ownEmployee ? await supabase.rpc("get_employment_compensation", { p_employee_ids: [ownEmployee.id] }) : { data: [] };
+  const salaryContract = [...(ownCompensation ?? [])].sort((a, b) => String(b.starts_on).localeCompare(String(a.starts_on)))[0];
   const monthlySalary = salaryContract?.salary_amount ? Number(salaryContract.salary_amount) : 0;
   const estimatedDailySalary = monthlySalary ? monthlySalary / 22 : 0;
 

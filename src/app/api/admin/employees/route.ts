@@ -48,14 +48,21 @@ function employeePayload(body: Record<string, unknown>, workspaceId: string) {
 }
 
 async function saveContract(supabase: Awaited<ReturnType<typeof createClient>>, employeeId: string, body: Record<string, unknown>, hireDate: string) {
+  if (body.generateAgreement === false) return { error: null };
   const title = text(body.contractTitle) || "Employment contract";
   const salary = Number(body.salary ?? 0);
-  const { data: current } = await supabase.from("employment_contracts").select("id").eq("employee_id", employeeId).order("starts_on", { ascending: false }).limit(1).maybeSingle();
-  if (current?.id) {
-    await supabase.from("employment_contracts").update({ title, starts_on: hireDate, salary_amount: Number.isFinite(salary) && salary > 0 ? salary : null, currency_code: "ETB", updated_at: new Date().toISOString() }).eq("id", current.id);
-  } else if (Number.isFinite(salary) && salary > 0) {
-    await supabase.from("employment_contracts").insert({ employee_id: employeeId, contract_number: `BTNR-CTR-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`, title, starts_on: hireDate, salary_amount: salary, currency_code: "ETB", status: "draft" });
+  if (!Number.isFinite(salary) || salary <= 0) return { error: null };
+  const { data: compensationRows, error: readError } = await supabase.rpc("get_employment_compensation", { p_employee_ids: [employeeId] });
+  if (readError) return { error: readError.message };
+  const current = [...(compensationRows ?? [])].sort((a, b) => String(b.starts_on).localeCompare(String(a.starts_on)))[0];
+  const payload = { title, starts_on: hireDate, salary_amount: salary, currency_code: "ETB", employment_type: text(body.employmentType) || "full_time", weekly_hours: 40 };
+  if (current?.workflow_status === "draft") {
+    const { error } = await supabase.rpc("save_employment_contract_draft", { p_contract_id: current.id, p_payload: payload });
+    return { error: error?.message ?? null };
   }
+  if (current && current.title === title && String(current.starts_on) === hireDate && Number(current.salary_amount) === salary) return { error: null };
+  const { error } = await supabase.rpc("create_employment_contract_draft", { p_employee_id: employeeId, p_payload: payload });
+  return { error: error?.message ?? null };
 }
 
 export async function POST(request: Request) {
@@ -66,7 +73,11 @@ export async function POST(request: Request) {
   if ("error" in payload) return NextResponse.json({ error: payload.error }, { status: 422 });
   const { data: employee, error } = await supabase.from("employees").insert(payload.value).select("id,employee_number").single();
   if (error || !employee) return NextResponse.json({ error: error?.message || "Could not create the employee." }, { status: 400 });
-  await saveContract(supabase, employee.id, body, payload.value.hire_date);
+  const contractResult = await saveContract(supabase, employee.id, body, payload.value.hire_date);
+  if (contractResult.error) {
+    await supabase.from("employees").delete().eq("id", employee.id).eq("workspace_id", access.workspaceId);
+    return NextResponse.json({ error: `The employee account was not saved because the employment agreement could not be created: ${contractResult.error}` }, { status: 400 });
+  }
   return NextResponse.json({ employee }, { status: 201 });
 }
 
@@ -80,7 +91,8 @@ export async function PATCH(request: Request) {
   if ("error" in payload) return NextResponse.json({ error: payload.error }, { status: 422 });
   const { data: employee, error } = await supabase.from("employees").update(payload.value).eq("id", id).eq("workspace_id", access.workspaceId).select("id,employee_number").maybeSingle();
   if (error || !employee) return NextResponse.json({ error: error?.message || "Employee not found." }, { status: 404 });
-  await saveContract(supabase, employee.id, body, payload.value.hire_date);
+  const contractResult = await saveContract(supabase, employee.id, body, payload.value.hire_date);
+  if (contractResult.error) return NextResponse.json({ error: `Employee details were saved, but the employment agreement draft could not be created: ${contractResult.error}` }, { status: 400 });
   return NextResponse.json({ employee });
 }
 
