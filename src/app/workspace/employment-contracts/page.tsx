@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { FieldLabel, Input } from "@/components/ui/input";
 import { employmentContext, canManageEmployment, canReadEmployment } from "@/lib/employment/server";
 import { employmentContractPayload } from "@/lib/employment/contracts";
+import { ReusableClauseField } from "@/components/employment/reusable-clause-field";
+import type { EmploymentClauseTemplate } from "@/lib/employment/clause-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +29,10 @@ async function createAgreement(formData: FormData) {
     compensation_model: safeText(formData.get("compensationModel")), work_arrangement: safeText(formData.get("workArrangement")), work_location: safeText(formData.get("workLocation")),
     weekly_hours: safeText(formData.get("weeklyHours")), probation_starts_on: safeText(formData.get("probationStart")), probation_ends_on: safeText(formData.get("probationEnd")),
     scope_of_work: safeText(formData.get("scope")), responsibilities: safeText(formData.get("responsibilities")), benefits: safeText(formData.get("benefits")).split("\n").map((item) => item.trim()).filter(Boolean),
-    payment_frequency: safeText(formData.get("paymentFrequency")), payment_terms: safeText(formData.get("paymentTerms")), signatory_employee_id: safeText(formData.get("signatoryEmployeeId")),
+    payment_frequency: safeText(formData.get("paymentFrequency")), payment_terms: safeText(formData.get("paymentTerms")),
+    confidentiality_terms: safeText(formData.get("confidentiality_terms")), intellectual_property_terms: safeText(formData.get("intellectual_property_terms")),
+    termination_conditions: safeText(formData.get("termination_conditions")), renewal_terms: safeText(formData.get("renewal_terms")), special_terms: safeText(formData.get("special_terms")),
+    signatory_employee_id: safeText(formData.get("signatoryEmployeeId")),
     pension_eligible: formData.get("pensionEligible") === "on", template_id: safeText(formData.get("templateId")),
   });
   if (!employeeId || payload.title.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(payload.starts_on)) return;
@@ -46,10 +51,11 @@ export default async function EmploymentAgreementsPage({ searchParams }: { searc
   const term = (search.search ?? "").trim().slice(0, 80);
   const status = (search.status ?? "").trim();
   const allowedStatuses = new Set(["draft", "in_review", "approved", "published", "signed", "active", "expiring", "suspended", "renewed", "completed", "expired", "terminated", "archived", "cancelled"]);
-  const [{ data: listed, error: listError }, employeeResult, templateResult] = await Promise.all([
+  const [{ data: listed, error: listError }, employeeResult, templateResult, clauseTemplateResult] = await Promise.all([
     supabase.rpc("list_employment_contracts", { p_workspace_id: access.workspaceId, p_page: page, p_page_size: pageSize, p_search: term || null, p_status: allowedStatuses.has(status) ? status : null }),
     canManageEmployment(access) ? supabase.from("employees").select("id,first_name,last_name,employee_number,employment_type,department_id,positions(title)").eq("workspace_id", access.workspaceId).eq("employment_status", "active").order("first_name").limit(500) : Promise.resolve({ data: [] as never[] }),
     canManageEmployment(access) ? supabase.from("employment_contract_templates").select("id,name,employment_type,clauses,fields").eq("workspace_id", access.workspaceId).eq("is_active", true).order("name").limit(100) : Promise.resolve({ data: [] as never[] }),
+    canManageEmployment(access) ? supabase.from("employment_clause_templates").select("id,field_key,name,content,is_active,updated_at").eq("workspace_id", access.workspaceId).eq("is_active", true).order("field_key").order("name").limit(500) : Promise.resolve({ data: [] as never[] }),
   ]);
   const result = (listed && typeof listed === "object" ? listed as { rows?: ContractListRow[]; total?: number; page?: number; page_size?: number } : null);
   const rows = result?.rows ?? [];
@@ -75,10 +81,15 @@ export default async function EmploymentAgreementsPage({ searchParams }: { searc
       <div><FieldLabel htmlFor="agreement-probation-end">Probation end</FieldLabel><Input id="agreement-probation-end" name="probationEnd" type="date" /></div>
       <div><FieldLabel htmlFor="agreement-signatory">Authorized signatory</FieldLabel><select id="agreement-signatory" name="signatoryEmployeeId" className="min-h-10 w-full rounded-lg border border-[var(--betanor-field-border)] bg-white px-3 text-sm"><option value="">Assign later</option>{(employeeResult.data ?? []).map((employee) => <option key={employee.id} value={employee.id}>{employee.first_name} {employee.last_name} · {(Array.isArray(employee.positions) ? employee.positions[0]?.title : (employee.positions as { title?: string } | null)?.title) || "Staff"}</option>)}</select></div>
       <div><FieldLabel htmlFor="agreement-frequency">Pay frequency</FieldLabel><select id="agreement-frequency" name="paymentFrequency" defaultValue="monthly" className="min-h-10 w-full rounded-lg border border-[var(--betanor-field-border)] bg-white px-3 text-sm"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="daily">Daily</option><option value="milestone">Milestone / deliverable</option></select></div>
-      <div className="sm:col-span-2 lg:col-span-3"><FieldLabel htmlFor="agreement-scope">Scope of work and objectives</FieldLabel><textarea id="agreement-scope" name="scope" rows={3} className="w-full rounded-lg border border-[var(--betanor-field-border)] bg-white px-3 py-2 text-sm" /></div>
-      <div className="sm:col-span-2 lg:col-span-3"><FieldLabel htmlFor="agreement-responsibilities">Duties and responsibilities</FieldLabel><textarea id="agreement-responsibilities" name="responsibilities" rows={3} className="w-full rounded-lg border border-[var(--betanor-field-border)] bg-white px-3 py-2 text-sm" /></div>
-      <div className="sm:col-span-2 lg:col-span-3"><FieldLabel htmlFor="agreement-benefits">Benefits and allowances <span className="font-normal">· one item per line</span></FieldLabel><textarea id="agreement-benefits" name="benefits" rows={2} className="w-full rounded-lg border border-[var(--betanor-field-border)] bg-white px-3 py-2 text-sm" /></div>
-      <div className="sm:col-span-2 lg:col-span-3"><FieldLabel htmlFor="agreement-payment-terms">Payment terms</FieldLabel><textarea id="agreement-payment-terms" name="paymentTerms" rows={2} className="w-full rounded-lg border border-[var(--betanor-field-border)] bg-white px-3 py-2 text-sm" /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-scope" fieldKey="scope_of_work" inputName="scope" label="Scope of work and objectives" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-responsibilities" fieldKey="responsibilities" inputName="responsibilities" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-benefits" fieldKey="benefits" inputName="benefits" rows={2} templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-payment-terms" fieldKey="payment_terms" inputName="paymentTerms" rows={2} templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-confidentiality" fieldKey="confidentiality_terms" inputName="confidentiality_terms" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-ip" fieldKey="intellectual_property_terms" inputName="intellectual_property_terms" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-termination" fieldKey="termination_conditions" inputName="termination_conditions" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-renewal" fieldKey="renewal_terms" inputName="renewal_terms" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
+      <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="agreement-additional" fieldKey="special_terms" inputName="special_terms" templates={(clauseTemplateResult.data ?? []) as EmploymentClauseTemplate[]} canSaveTemplate={access.permissions.has("employment.template.manage")} /></div>
       <label className="sm:col-span-2 lg:col-span-3 flex items-center gap-2 text-sm text-[var(--betanor-text)]"><input type="checkbox" name="pensionEligible" defaultChecked /> Apply private-employee pension where the effective statutory rule applies</label>
       <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap justify-end gap-2 border-t border-[var(--betanor-border)] pt-4"><Button type="submit">Save agreement draft</Button></div>
     </form></details></Card> : null}

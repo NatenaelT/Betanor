@@ -7,10 +7,12 @@ import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ReusableClauseField } from "@/components/employment/reusable-clause-field";
+import type { EmploymentClauseTemplate } from "@/lib/employment/clause-templates";
 
 type Row = Record<string, unknown>;
 type PermissionSet = { approve: boolean; publish: boolean; sign: boolean; archive: boolean; compensation: boolean; compensationRead: boolean; commission: boolean; deliverables: boolean; performance: boolean };
-type Detail = { agreement: Row; employee: Row; versions: Row[]; amendments: Row[]; compensation: Row[]; commissions: Row[]; commissionRules: Row[]; deliverables: Row[]; reviews: Row[]; employees: Row[]; templates: Row[]; kpis: Row[]; canManage: boolean; canSeeHistory: boolean; isOwner: boolean; permissions: PermissionSet };
+type Detail = { agreement: Row; employee: Row; versions: Row[]; amendments: Row[]; compensation: Row[]; commissions: Row[]; commissionRules: Row[]; deliverables: Row[]; reviews: Row[]; employees: Row[]; templates: Row[]; clauseTemplates: EmploymentClauseTemplate[]; canManageTemplates: boolean; kpis: Row[]; canManage: boolean; canSeeHistory: boolean; isOwner: boolean; permissions: PermissionSet };
 type Props = { agreementId: string };
 
 const panel = "rounded-2xl border border-[var(--betanor-border)] bg-white p-4 shadow-sm sm:p-6";
@@ -292,15 +294,15 @@ export function EmploymentContractDetail({ agreementId }: Props) {
         <FormField name="notice_period_days" label="Notice period (days)" type="number" defaultValue={agreement?.notice_period_days} />
         <SelectField name="signatory_employee_id" label="Authorized signatory" value={text(agreement?.signatory_employee_id)} options={[["","Assign later"], ...detail.employees.map((item) => [text(item.id), `${text(item.first_name)} ${text(item.last_name)} · ${text(item.employee_number)}`] as [string,string])]} />
         <SelectField name="payment_frequency" label="Payment frequency" value={text(agreement?.payment_frequency || "monthly")} options={[["monthly","Monthly"],["weekly","Weekly"],["biweekly","Every two weeks"],["daily","Daily"],["milestone","Milestone / deliverable"]]} />
-        <FormField name="scope_of_work" label="Scope of work" textarea defaultValue={agreement?.scope_of_work} />
-        <FormField name="responsibilities" label="Duties and responsibilities" textarea defaultValue={agreement?.responsibilities} />
-        <FormField name="benefits" label="Benefits and allowances (one per line)" textarea defaultValue={Array.isArray(agreement?.benefits) ? agreement.benefits.join("\n") : ""} />
-        <FormField name="payment_terms" label="Payment terms" textarea defaultValue={agreement?.payment_terms} />
-        <FormField name="confidentiality_terms" label="Confidentiality terms" textarea defaultValue={agreement?.confidentiality_terms} />
-        <FormField name="intellectual_property_terms" label="Intellectual property terms" textarea defaultValue={agreement?.intellectual_property_terms} />
-        <FormField name="termination_conditions" label="Termination conditions" textarea defaultValue={agreement?.termination_conditions} />
-        <FormField name="renewal_terms" label="Renewal conditions" textarea defaultValue={agreement?.renewal_terms} />
-        <FormField name="special_terms" label="Additional terms" textarea defaultValue={agreement?.special_terms} />
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-scope" fieldKey="scope_of_work" inputName="scope_of_work" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.scope_of_work)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-responsibilities" fieldKey="responsibilities" inputName="responsibilities" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.responsibilities)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-benefits" fieldKey="benefits" inputName="benefits" rows={2} templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={Array.isArray(agreement?.benefits) ? agreement.benefits.join("\n") : ""} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-payment" fieldKey="payment_terms" inputName="payment_terms" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.payment_terms)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-confidentiality" fieldKey="confidentiality_terms" inputName="confidentiality_terms" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.confidentiality_terms)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-ip" fieldKey="intellectual_property_terms" inputName="intellectual_property_terms" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.intellectual_property_terms)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-termination" fieldKey="termination_conditions" inputName="termination_conditions" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.termination_conditions)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-renewal" fieldKey="renewal_terms" inputName="renewal_terms" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.renewal_terms)} /></div>
+        <div className="sm:col-span-2 lg:col-span-3"><ReusableClauseField id="edit-agreement-additional" fieldKey="special_terms" inputName="special_terms" templates={detail.clauseTemplates} canSaveTemplate={detail.canManageTemplates} defaultValue={text(agreement?.special_terms)} /></div>
         <label className="flex items-center gap-2 text-sm text-[var(--betanor-text)]"><input name="pension_eligible" type="checkbox" defaultChecked={agreement?.pension_eligible !== false} /> Eligible for private employee pension rules</label>
         <div className="flex flex-wrap items-end justify-end gap-2 sm:col-span-2 lg:col-span-3"><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save draft"}</Button></div>
       </form> : <div className="flex flex-wrap gap-2 border-t border-[var(--betanor-border)] p-4 sm:p-6">
