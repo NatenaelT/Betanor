@@ -10,7 +10,7 @@ export default async function EmploymentTemplatesPage() {
   const { supabase, access } = await employmentContext();
   if (!access.workspaceId || !access.permissions.has("employment.template.manage")) redirect("/workspace/employment-contracts");
   const [{ data: templates }, { data: departments }, { data: positions }] = await Promise.all([
-    supabase.from("employment_contract_templates").select("id,name,employment_type,department_id,position_id,clauses,fields,is_active").eq("workspace_id", access.workspaceId).order("updated_at", { ascending: false }).limit(100),
+    supabase.from("employment_contract_templates").select("id,name,employment_type,department_id,position_id,clauses,fields,is_active,created_at,updated_at").eq("workspace_id", access.workspaceId).order("updated_at", { ascending: false }).limit(100),
     supabase.from("departments").select("id,name").eq("workspace_id", access.workspaceId).eq("status", "active").order("name").limit(200),
     supabase.from("positions").select("id,title").eq("workspace_id", access.workspaceId).eq("status", "active").order("title").limit(500),
   ]);

@@ -16,7 +16,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params; const { supabase, access } = await employmentContext();
   if (!access.workspaceId || !access.permissions.has("employment.template.manage")) return fail("Template management access is required.",403);
   const body = payload(parseJsonObject(await request.json().catch(() => ({})))); if (body.name.length < 3) return fail("Enter a template name.",422);
-  const { data, error } = await supabase.from("employment_contract_templates").update({ ...body, updated_by: access.userId }).eq("id",id).eq("workspace_id",access.workspaceId).select("id,name,employment_type,department_id,position_id,clauses,fields,is_active,updated_at").maybeSingle();
+  const { data, error } = await supabase.from("employment_contract_templates").update({ ...body, updated_by: access.userId }).eq("id",id).eq("workspace_id",access.workspaceId).select("id,name,employment_type,department_id,position_id,clauses,fields,is_active,created_at,updated_at").maybeSingle();
   return error || !data ? fail(error?.message || "Template not found.",error?.code === "23505" ? 409 : 400) : NextResponse.json({ template:data });
 }
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {

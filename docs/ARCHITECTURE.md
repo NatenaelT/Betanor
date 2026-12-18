@@ -62,6 +62,15 @@ Use an outbox/event table for externally visible effects (email, PDF generation,
 - Contract/quotation PDFs rendered server-side from versioned snapshots.
 - Monitoring for failed jobs, privileged actions, auth failures, and approval bottlenecks.
 
+## Record lifecycle standard
+
+Every new module and generated component must provide permission-aware create,
+read, explicit read-only View, update, and safe delete/archive actions where its
+business lifecycle allows them. Finalized records use controlled correction
+or amendment paths, and system-owned history remains immutable. See
+[`CRUD_AND_VIEW_STANDARD.md`](CRUD_AND_VIEW_STANDARD.md) for the implementation
+and acceptance requirements.
+
 ## Risks
 
 - Brand files are absent, so exact logo use, extracted colors, and letterhead/PDF layout remain unverified.
