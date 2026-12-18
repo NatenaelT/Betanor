@@ -44,6 +44,12 @@ Customer portal ──────┘
 | Strategy | strategies, goals, initiatives, KPIs, reviews |
 | Platform | approvals, files, comments, notifications, audit events |
 
+Calendar is a cross-domain read surface, not a second owner of project, tender,
+support, HR, sales, or finance records. It composes dated records from their
+canonical modules under the current user's Supabase session and RLS policies.
+Its only derived operational data is an idempotent task-deadline reminder queue;
+notifications are still delivered through Noren.
+
 ## Integration boundaries
 
 Use an outbox/event table for externally visible effects (email, PDF generation, Telegram, accounting/HR integrations). The Telegram Edge Function consumes the existing support outbox asynchronously; scoped chat/support events use their existing producers, and other in-app notifications fan out only for linked, opted-in profiles. Sensitive notification titles and bodies are not copied to Telegram. Delivery retries never delay the source business transaction. Telegram messages are bridged into canonical `chat_messages`; the portal remains the source of truth.

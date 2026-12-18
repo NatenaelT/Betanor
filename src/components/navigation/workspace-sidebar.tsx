@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 const iconByLabel: Record<string, string> = {
   Modules: "modules", Overview: "overview", Employees: "employee", Leave: "leave", Recruitment: "recruitment", "Payroll & payslips": "payroll", KPIs: "kpi",
-  Projects: "projects", Tasks: "tasks", "My work": "my-work", "IT Support / Managed Support": "support", "Finance overview": "finance",
+  Calendar: "calendar", Projects: "projects", Tasks: "tasks", "My work": "my-work", "IT Support / Managed Support": "support", "Finance overview": "finance",
   Expenses: "expenses", Budgets: "budget", "Invoices & payments": "invoice", "Files & documents": "files", Letters: "letters", CRM: "crm",
   RFQs: "rfq", Quotations: "quotation", Contracts: "contract", Chats: "chat", Conversations: "chat", "Support chats": "support", Inbox: "inbox", Emails: "email", Mailbox: "email", "Tender management": "tender",
   "Content management": "content", "Product catalogue": "products", "System configuration": "settings", "Brand style": "brand",
@@ -53,6 +53,7 @@ function NavIcon({ name, className }: { name: string; className?: string }) {
     case "kpi": return <svg {...common}><path d="M4 19V5m0 14h16" /><path d="m7 15 4-4 3 2 5-7" /><circle cx="19" cy="6" r="1" fill="currentColor" /></svg>;
     case "projects": return <svg {...common}><rect x="3" y="5" width="18" height="15" rx="2" /><path d="M8 5V3h8v2M3 10h18m-12 4h6" /></svg>;
     case "tasks": return <svg {...common}><path d="m4 7 2 2 4-4M12 7h8M4 15l2 2 4-4m2 2h8" /></svg>;
+    case "calendar": return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h3m-3 3h6"/></svg>;
     case "my-work": return <svg {...common}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0m-8-5v5m-3-3 3 3 3-3" /></svg>;
     case "support": return <svg {...common}><path d="M4 13v-2a8 8 0 0 1 16 0v2M4 13H3a1 1 0 0 0-1 1v3a2 2 0 0 0 2 2h2v-6zm16 0h1a1 1 0 0 1 1 1v3a2 2 0 0 1-2 2h-2v-6zM16 20a4 4 0 0 1-4 2h-1" /></svg>;
     case "finance": return <svg {...common}><path d="M4 19V5M4 19h17M8 16v-4m5 4V8m5 8v-7" /></svg>;

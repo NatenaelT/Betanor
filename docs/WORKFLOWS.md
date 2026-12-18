@@ -41,6 +41,29 @@ Only an active, undecided tender in `DRAFT` may be permanently deleted, and only
 17. **Support notifications:** ticket insert/assignment/status transition writes in-app notification rows where enabled and queues email/Telegram outbox events according to each profile's support preferences. Telegram linking and message delivery use the same Supabase Edge Function; pg_net kicks it after enqueue and a one-minute Supabase Cron job retries queued events. Each attempt occurs asynchronously and cannot hold up a ticket/chat transaction.
 18. **Internal staff chat:** active staff open the separate Internal Staff Chat view → click a colleague in the staff roster to create or reuse a participant-scoped direct thread (no topic or task required), or an authorized manager creates an empty/group thread → participants exchange realtime messages and attachments → authorized staff can create/assign tasks using an `@staffname` selection → authors may edit/delete their own messages, while chat managers may remove customer/staff replies → archived threads can be restored; trashed conversations retain audit history and are recoverable. Customer support remains in its separate inbox. Ticket-linked conversations are archive-only so ticket evidence remains available.
 
+## Calendar and activity reminders
+
+Active staff open /workspace/calendar from the Work navigation. The month
+and agenda views assemble dated tasks, project dates, milestones, tender
+deadlines/meetings, guarantee expiries, support sessions and SLA targets,
+approved leave, interviews, CRM follow-ups, contract end dates, and invoice
+due dates. Each item links back to its owning module. Data is filtered to the
+selected month, workspace, current role, and existing record-level RLS. Users
+can filter the calendar by activity type and move between months.
+
+When an assigned task has a due date, database triggers queue one reminder for
+each active staff assignee for 24 hours before the due date. If the task is
+assigned less than 24 hours before its due date, the reminder is queued
+immediately. A once-per-minute worker rechecks the task and current assignment,
+then writes a TASK_DUE notification to the existing Noren inbox. Updating the
+due date, completing/cancelling the task, or removing an assignee cancels
+pending reminders. This is idempotent per task, recipient, and due date.
+
+Tender deadlines continue through the existing dedicated tender workflow:
+exactly 48 hours before a deadline, or immediately for tenders registered with
+less than 48 hours remaining. Noren/Telegram preference handling and the
+existing tender status exclusions are unchanged.
+
 ## Cross-workflow controls
 
 Use an approval policy engine with amount, department, project, data sensitivity, and delegation inputs. Every side effect is idempotent, recorded through the outbox, and visible in an audit timeline.

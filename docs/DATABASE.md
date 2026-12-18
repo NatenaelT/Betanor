@@ -51,6 +51,29 @@ Noren reuses `notifications` as its canonical personal inbox, not a second notif
 
 Migration `20261005094120_noren_notification_realtime.sql` adds recipient/recent and unread indexes and publishes `notifications` to Supabase Realtime. Recipient RLS is unchanged. `20261005095108_noren_customer_notification_scope.sql` adds a security-invoker page function that joins the recipient's support notifications to currently accessible tickets and active `customer_portal_access`; revoked organization access removes old notices from the customer portal without deleting audit history. Future Noren phases should normalize memberships, threads, calls and delivery preferences only after preserving the existing `chat_conversations`, `chat_messages`, customer access and Telegram bindings.
 
+## Calendar and activity reminders
+
+/workspace/calendar composes dated tasks, project dates, milestones, tender
+deadlines and meetings, guarantee expiries, approved leave, recruitment
+interviews, CRM follow-ups, support schedules/sessions/SLA targets, contract
+end dates, and invoice due dates from their existing owning tables. It does not
+copy those records into calendar_events; that older table remains denied to
+direct client access and is not used as a second source of truth. Calendar
+queries use the signed-in Supabase session, workspace scope, and each source
+table's existing RLS policies.
+
+Migration 20261217081438_calendar_activity_and_task_deadline_reminders.sql
+adds task_deadline_reminder_events, a private-to-the-application queue keyed
+by task, recipient, and due date. Database triggers refresh pending reminders
+when a task due date/status or assignment changes. A once-per-minute pg_cron
+worker writes one Noren TASK_DUE notification per assigned staff member 24
+hours before the due date (immediately when a new assignment has less than 24
+hours remaining). Completed/cancelled tasks, changed deadlines, removed
+assignments, and inactive accounts cancel pending work. The queue is
+RLS-enabled and inaccessible to browser roles; recipients cannot create or
+alter reminder events directly. Tender reminders continue to use the existing
+48-hour/short-notice tender reminder queue and are not duplicated here.
+
 ## Status and conventions
 
 Implemented in Supabase on 15 September 2026 through the tracked migrations in `supabase/migrations/`:

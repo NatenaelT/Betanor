@@ -26,6 +26,26 @@ Server actions verify an active staff role and `recruitment.manage`; Supabase ta
 
 `authenticated` has no direct INSERT grant on `notifications`. Its SELECT and read-state UPDATE policies require `recipient_id = auth.uid()`. The staff Noren API checks active staff identity, filters every query by that profile and only maps links to modules in the current permission set. Customer notifications are limited to support tickets visible through their current active organization link and ticket RLS; the customer page function is `SECURITY INVOKER`, not a service-role bypass. Realtime subscriptions filter by recipient ID and cannot bypass RLS.
 
+## Calendar access
+
+/workspace/calendar is available to active staff accounts. The page does not
+use a service-role client: each dated activity is read from its canonical
+module with the user's signed-in Supabase session, and source-table RLS decides
+which rows are visible. Queries are also limited to the selected month and
+workspace. A visible calendar link does not grant access to an underlying
+project, customer, candidate, tender, ticket, leave request, contract, or
+invoice. Candidate interviews require recruitment.manage; finance dates
+require finance permissions; tender and support dates require their own module
+permissions; leave rows remain self/approver scoped.
+
+task_deadline_reminder_events has RLS enabled and no browser grants. Only
+database triggers and the scheduled security-definer worker can maintain it.
+The worker resolves recipients from current task assignments and active staff
+profiles, and inserts TASK_DUE into the existing recipient-bound notification
+system. Users can still control work notification delivery through Noren's
+existing preference rules; tender deadline alerts retain their tender-scoped
+recipient selector.
+
 ## Initial roles
 
 `SUPER_ADMIN`, `MANAGEMENT`, `ADMIN`, `HR_MANAGER`, `HR_STAFF`, `FINANCE_MANAGER`, `FINANCE_STAFF`, `SALES_MANAGER`, `SALES_STAFF`, `PROJECT_MANAGER`, `TEAM_LEAD`, `TECHNICAL_STAFF`, `SUPPORT_STAFF`, `CONTENT_EDITOR`, `EMPLOYEE`, and `VIEWER` are the master-specified initial role bundles. They remain extensible and map to granular permissions such as `cms.publish`, `quotation.approve`, `task.assign`, `kpi.review`, `payroll.manage`, and `audit.read`.
