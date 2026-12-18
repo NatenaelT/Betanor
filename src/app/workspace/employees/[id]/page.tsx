@@ -16,7 +16,7 @@ function seniority(hireDate: string | null) {
 export default async function EmployeeProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
-  const { data: employee, error } = await supabase.from("employees").select("id,employee_number,first_name,last_name,work_email,work_phone,hire_date,employment_status,employment_type,probation_end_date,work_hours_per_day,work_days_per_week,departments(name,code),positions(title,code),employment_contracts(id,contract_number,title,starts_on,ends_on,currency_code,status)").eq("id", id).maybeSingle();
+  const { data: employee, error } = await supabase.from("employees").select("id,employee_number,first_name,last_name,work_email,work_phone,hire_date,employment_status,employment_type,probation_end_date,work_hours_per_day,work_days_per_week,departments(name,code),positions(title,code),employment_contracts!employment_contracts_employee_id_fkey(id,contract_number,title,starts_on,ends_on,currency_code,status)").eq("id", id).maybeSingle();
   if (error || !employee) notFound();
   const contracts = [...(employee.employment_contracts ?? [])].sort((a, b) => String(b.starts_on).localeCompare(String(a.starts_on)));
   const { data: compensationRows } = await supabase.rpc("get_employment_compensation", { p_employee_ids: [id] });
