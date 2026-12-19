@@ -100,7 +100,7 @@ Letter details offer an email-to-recipient shortcut, project details offer email
 - `/api/employment-contracts` and `/api/employment-contracts/[id]` — paginated create/read/update/delete of drafts.
 - `/api/employment-contracts/[id]/actions` — submit, approve, publish, activate, suspend, renew, complete, terminate, and archive; signing is finalized through the employee/company execution route.
 - `/api/employment-contracts/[id]/signing` — staff-only email invitation and authenticated company sign/approve finalization.
-- `/employment/sign` — public no-password employee review and one-time electronic acceptance page; link token is carried in the URL fragment and removed before API calls.
+- `/employment/sign` — public no-password review and acceptance for one employee agreement; the same private link reveals a short-lived final-PDF download after company execution. Link token is carried in the URL fragment and removed before API calls; no agreement list is exposed.
 - `/api/employment-signing` and `/api/employment-signing/document` — bearer-token-scoped review, branded PDF preview, and acceptance APIs; no user account is required.
 - `/api/employment-contracts/[id]/documents/{pdf,docx,signed}` — protected generated or preserved document downloads.
 - `/api/employment-contracts/[id]/signed-document` — retired; executed files are generated and preserved by the approval workflow.

@@ -8,6 +8,13 @@ type SigningData = {
   employee_name?: string;
   employee_email?: string;
   expires_at?: string;
+  contract_number?: string;
+  agreement_title?: string;
+  company_action?: "sign" | "approve";
+  company_signer_name?: string;
+  company_signed_at?: string;
+  final_pdf_download_url?: string;
+  final_pdf_download_expires_at?: string;
   agreement?: { contract_number?: string; title?: string; contract_date?: string; starts_on?: string; ends_on?: string | null; salary_amount?: string | number | null; currency_code?: string };
 };
 
@@ -74,11 +81,38 @@ export function EmploymentSigningPage() {
       if (!response.ok) throw new Error(result.error || "Your acceptance could not be recorded.");
       setDone(true);
       setData((current) => current ? { ...current, status: "employee_signed" } : current);
-      tokenRef.current = "";
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Your acceptance could not be recorded.");
     } finally { setBusy(false); }
   }
+
+  useEffect(() => {
+    if (data?.status !== "employee_signed") return;
+    let active = true;
+    let checking = false;
+    const checkForCompanyExecution = async () => {
+      if (checking || !tokenRef.current) return;
+      checking = true;
+      try {
+        const response = await fetch("/api/employment-signing", {
+          headers: { Authorization: `Bearer ${tokenRef.current}` },
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const result = await response.json().catch(() => null) as SigningData | null;
+        if (active && result && ["completed", "expired", "revoked", "invalid"].includes(result.status)) {
+          setDone(false);
+          setData(result);
+        }
+      } catch {
+        // Keep the accepted session open and retry automatically when connected.
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => void checkForCompanyExecution(), 15_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [data?.status]);
 
   const agreement = data?.agreement;
   const status = data?.status;
@@ -92,9 +126,9 @@ export function EmploymentSigningPage() {
       <div className="space-y-5 p-4 sm:p-7">
         {error ? <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div> : null}
         {!data && !error ? <p className="py-10 text-center text-sm text-[var(--betanor-muted)]">Checking your secure agreement link…</p> : null}
-        {status === "expired" || status === "revoked" || status === "invalid" ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5"><h2 className="font-semibold text-amber-950">This link is no longer active</h2><p className="mt-2 text-sm text-amber-900">For your security, signing links can only be used once and expire after seven days. Contact Betanor HR to receive a new link.</p></section> : null}
-        {status === "completed" ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5"><h2 className="font-semibold text-emerald-950">The agreement has been finalized</h2><p className="mt-2 text-sm text-emerald-900">Betanor has completed its execution step. The signed PDF is available from your employee portal once your account is active. A copy may also have been sent to your email.</p></section> : null}
-        {status === "employee_signed" || done ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5"><h2 className="font-semibold text-emerald-950">Your acceptance is recorded</h2><p className="mt-2 text-sm text-emerald-900">Thank you. Your agreement is now waiting for Betanor’s authorized company signatory or approver. You do not need to create a username or password for this step.</p></section> : null}
+        {status === "expired" || status === "revoked" || status === "invalid" ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5"><h2 className="font-semibold text-amber-950">This private agreement link is no longer active</h2><p className="mt-2 text-sm text-amber-900">Each link is limited to one employee agreement. Contact Betanor HR for a current signing or download link.</p></section> : null}
+        {status === "completed" ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5"><h2 className="font-semibold text-emerald-950">Your agreement is signed and ready</h2><p className="mt-2 text-sm text-emerald-900">Betanor has completed its execution step for {data?.contract_number || "your agreement"}. Download your signed copy below. This page and link provide access to this agreement only.</p>{data?.final_pdf_download_url ? <a href={data.final_pdf_download_url} className="mt-4 inline-flex min-h-10 items-center justify-center rounded-lg bg-[var(--betanor-button-bg)] px-4 text-sm font-semibold text-[var(--betanor-button-text)]">Download signed agreement PDF</a> : <p className="mt-3 text-sm text-amber-900">The secure download link has expired. Contact Betanor HR for a new copy.</p>}</section> : null}
+        {status === "employee_signed" || done ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5"><h2 className="font-semibold text-emerald-950">Your acceptance is recorded</h2><p className="mt-2 text-sm text-emerald-900">This link is only for {data?.contract_number || "your employment agreement"}. Betanor’s authorized signatory or approver must finish the company step. Keep this page open or reopen the same email link; it will update automatically and let you download the final signed PDF without logging in.</p><p className="mt-3 text-xs text-emerald-800">Checking for the finalized agreement automatically…</p></section> : null}
         {status === "pending" && agreement ? <>
           <section className="grid gap-3 rounded-xl border border-[var(--betanor-border)] bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
             <div><p className="text-xs text-[var(--betanor-muted)]">Agreement reference</p><p className="mt-1 break-words text-sm font-semibold">{agreement.contract_number || "Employment agreement"}</p></div>

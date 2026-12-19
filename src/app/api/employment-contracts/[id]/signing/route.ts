@@ -143,8 +143,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     signingUrl.hash = token;
     const safeName = html(employeeName || "Employee");
     const safeReference = html(agreement.contract_number);
-    const bodyText = `Dear ${employeeName || "Employee"},\n\nPlease review the attached Betanor employment agreement (${agreement.contract_number}) and use the secure link below to accept it. The link works once and expires in seven days. You do not need to create a username or password.\n\n${signingUrl.toString()}\n\nIf you have questions, contact Betanor HR.`;
-    const bodyHtml = `<p>Dear ${safeName},</p><p>Please review the attached Betanor employment agreement <strong>${safeReference}</strong>. You can open the secure review page, download the branded PDF, and accept electronically. No username or password is required.</p><p><a href="${html(signingUrl.toString())}" style="display:inline-block;background:#0b264f;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Review and sign agreement</a></p><p>This single-use link expires in seven days. If you have questions, contact Betanor HR.</p>`;
+    const bodyText = `Dear ${employeeName || "Employee"},\n\nPlease review the attached Betanor employment agreement (${agreement.contract_number}) and use the private link below to accept it. The acceptance window expires in seven days. You do not need to create a username or password.\n\n${signingUrl.toString()}\n\nAfter Betanor completes its signature or approval, reopen this same link to download the finalized PDF. The download remains available for 30 days after company execution. The link is limited to this agreement.\n\nIf you have questions, contact Betanor HR.`;
+    const bodyHtml = `<p>Dear ${safeName},</p><p>Please review the attached Betanor employment agreement <strong>${safeReference}</strong>. Open the private review page to read the branded PDF and accept electronically. No username or password is required.</p><p><a href="${html(signingUrl.toString())}" style="display:inline-block;background:#0b264f;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Review and sign agreement</a></p><p>The acceptance window expires in seven days. After Betanor completes its signature or approval, reopen this same link to download the finalized PDF for 30 days. This link is limited to this agreement.</p>`;
     try {
       const emailMessageId = await sendAgreementEmail({
         supabase, workspaceId: access.workspaceId, profileId: access.userId, recipient, employeeId: employee.id,
@@ -158,7 +158,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
       const { error: sentError } = await supabase.rpc("finish_employment_contract_signing_invitation", { p_request_id: signingRequest.id, p_sent: true, p_email_message_id: emailMessageId });
       if (sentError) return NextResponse.json({ warning: "The email server accepted the message, but the signing status could not be confirmed. Check the agreement before sending another link." }, { status: 202 });
-      return NextResponse.json({ signingRequest: { ...signingRequest, status: "pending" }, message: `Agreement sent to ${recipient}. The one-time link expires in seven days.` });
+      return NextResponse.json({ signingRequest: { ...signingRequest, status: "pending" }, message: `Agreement sent to ${recipient}. Acceptance is available for seven days; after Betanor completes execution, the same private link provides the signed PDF for 30 days.` });
     } catch (caught) {
       await supabase.rpc("finish_employment_contract_signing_invitation", { p_request_id: signingRequest.id, p_sent: false, p_email_message_id: null });
       const message = caught instanceof Error ? caught.message : "The agreement could not be emailed.";
@@ -206,11 +206,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
     }
     const finalPdfHash = createHash("sha256").update(finalPdf).digest("hex");
+    const downloadExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const downloadName = `${agreement.contract_number.replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`;
+    const { data: publicDownload, error: publicDownloadError } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(finalPath, Math.floor((downloadExpiresAt.getTime() - Date.now()) / 1000), { download: downloadName });
+    if (publicDownloadError || !publicDownload?.signedUrl) {
+      return fail("The signed agreement was saved, but its secure employee download could not be prepared. Retry the company execution step.", 502);
+    }
     const { data: completed, error: completeError } = await supabase.rpc("complete_employment_contract_company_execution", {
       p_contract_id: id, p_request_id: String(snapshot.id), p_final_pdf_hash: finalPdfHash,
+      p_final_pdf_download_url: publicDownload.signedUrl,
+      p_download_url_expires_at: downloadExpiresAt.toISOString(),
     });
     if (completeError || !completed) return fail(completeError?.message || "The signed agreement could not be finalized.", completeError?.code === "42501" ? 403 : 400);
-    return NextResponse.json({ ...completed, message: "The agreement is finalized. The immutable signed PDF is now available to the employee in the portal." });
+    return NextResponse.json({ ...completed, message: "The agreement is finalized. Its signed PDF is available through the employee-specific email link for 30 days and through the employee portal when access is active." });
   }
 
   return fail("Choose an agreement signing action.", 422);
