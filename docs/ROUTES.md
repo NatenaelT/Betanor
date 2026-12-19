@@ -98,9 +98,12 @@ Letter details offer an email-to-recipient shortcut, project details offer email
 - `/workspace/employment-contracts/templates` — reusable agreement and scope templates.
 - `/workspace/employment-performance` — employee self-service or permission-scoped management dashboard.
 - `/api/employment-contracts` and `/api/employment-contracts/[id]` — paginated create/read/update/delete of drafts.
-- `/api/employment-contracts/[id]/actions` — submit, approve, publish, sign, activate, suspend, renew, complete, terminate, and archive.
+- `/api/employment-contracts/[id]/actions` — submit, approve, publish, activate, suspend, renew, complete, terminate, and archive; signing is finalized through the employee/company execution route.
+- `/api/employment-contracts/[id]/signing` — staff-only email invitation and authenticated company sign/approve finalization.
+- `/employment/sign` — public no-password employee review and one-time electronic acceptance page; link token is carried in the URL fragment and removed before API calls.
+- `/api/employment-signing` and `/api/employment-signing/document` — bearer-token-scoped review, branded PDF preview, and acceptance APIs; no user account is required.
 - `/api/employment-contracts/[id]/documents/{pdf,docx,signed}` — protected generated or preserved document downloads.
-- `/api/employment-contracts/[id]/signed-document` — assigned-signatory PDF upload.
+- `/api/employment-contracts/[id]/signed-document` — retired; executed files are generated and preserved by the approval workflow.
 - `/api/employment-contracts/[id]/related` and `/api/employment-records/[kind]/[id]` — linked compensation, commission, deliverable, review, and amendment records.
 - `/api/employment-contract-templates` — template create/read/update/archive operations.
 - `/api/employment/reminder-settings` — authorized HR/Admin read and update of reminder offsets.

@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     supabase.from("employment_deliverables").select("id,title,description,expected_output,acceptance_criteria,starts_on,due_on,status,weight,payment_amount,completion_percentage,evidence_notes,project_id,task_id,kpi_id,completed_at,accepted_at,submitted_at").eq("contract_id", id).order("due_on", { ascending: true }).limit(50),
     supabase.from("employment_performance_reviews").select("id,period_start,period_end,status,weighted_score,summary,next_review_on,approved_at,acknowledged_at").eq("contract_id", id).order("period_end", { ascending: false }).limit(20),
   ]);
-  const [employees, templateRows, clauseTemplateRows, actorEmployee, kpiRows] = await Promise.all([
+  const [employees, templateRows, clauseTemplateRows, actorEmployee, kpiRows, signingStatus, actorProfile] = await Promise.all([
     canManageEmployment(access) ? supabase.from("employees").select("id,first_name,last_name,employee_number,position_id,positions(title)").eq("workspace_id", access.workspaceId).eq("employment_status", "active").order("first_name").limit(300) : Promise.resolve({ data: [] as never[] }),
     canManageEmployment(access) ? supabase.from("employment_contract_templates").select("id,name,employment_type,department_id,position_id,clauses,fields").eq("workspace_id", access.workspaceId).eq("is_active", true).order("name").limit(100) : Promise.resolve({ data: [] as never[] }),
     canManageEmployment(access) ? supabase.from("employment_clause_templates").select("id,field_key,name,content,is_active,updated_at").eq("workspace_id", access.workspaceId).eq("is_active", true).order("field_key").order("name").limit(500) : Promise.resolve({ data: [] as never[] }),
@@ -31,6 +31,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     access.permissions.has("kpi.read_self") || access.permissions.has("kpi.read_team") || access.permissions.has("kpi.review") || access.permissions.has("employment.performance.manage")
       ? supabase.from("kpis").select("id,name,unit,target_value,current_value,period_start,period_end,owner_id,department_id").eq("workspace_id", access.workspaceId).order("name").limit(100)
       : Promise.resolve({ data: [] as never[] }),
+    supabase.rpc("get_employment_contract_signing_status", { p_contract_id: id }),
+    access.userId ? supabase.from("profiles").select("full_name").eq("id", access.userId).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const reviewIds = (reviews.data ?? []).map((review) => review.id);
   const { data: reviewItems } = reviewIds.length
@@ -41,10 +43,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     versions: versions.data ?? [], amendments: amendments.data ?? [], compensation: compensation.data ?? [],
     commissions: commissions.data ?? [], commissionRules:commissionRules.data??[], deliverables: deliverables.data ?? [], reviews: (reviews.data ?? []).map((review) => ({ ...review, items: (reviewItems ?? []).filter((item) => item.review_id === review.id) })),
     employees: employees.data ?? [], templates: templateRows.data ?? [], clauseTemplates: clauseTemplateRows.data ?? [], kpis: kpiRows.data ?? [],
+    signingRequest: signingStatus.data ?? { status: "not_sent" }, currentActorName: actorProfile.data?.full_name ?? "",
     canManageTemplates: access.permissions.has("employment.template.manage"),
     canManage: canManageEmployment(access), canSeeHistory,
     isOwner: actorEmployee.data?.id === detail.employee?.id,
-    permissions: { approve: access.permissions.has("employment.contract.approve"), publish: access.permissions.has("employment.contract.publish"), sign: actorEmployee.data?.id === detail.agreement.signatory_employee_id || access.permissions.has("employment.contract.sign"), archive: access.permissions.has("employment.contract.archive"), compensation: access.permissions.has("employment.compensation.manage") || access.permissions.has("hr.manage"), compensationRead: access.permissions.has("employment.compensation.read") || access.permissions.has("employment.compensation.manage") || access.permissions.has("payroll.manage") || access.permissions.has("hr.manage") || actorEmployee.data?.id === detail.employee?.id, commission: access.permissions.has("employment.commission.manage"), deliverables: access.permissions.has("employment.deliverable.manage") || access.permissions.has("hr.manage"), performance: access.permissions.has("employment.performance.manage") || access.permissions.has("kpi.review") },
+    permissions: { approve: access.permissions.has("employment.contract.approve"), publish: access.permissions.has("employment.contract.publish"), sign: access.permissions.has("employment.contract.sign"), inviteSignature: access.permissions.has("employment.contract.publish") && access.permissions.has("email.send"), finalizeSign: access.permissions.has("employment.contract.sign"), finalizeApprove: access.permissions.has("employment.contract.approve"), archive: access.permissions.has("employment.contract.archive"), compensation: access.permissions.has("employment.compensation.manage") || access.permissions.has("hr.manage"), compensationRead: access.permissions.has("employment.compensation.read") || access.permissions.has("employment.compensation.manage") || access.permissions.has("payroll.manage") || access.permissions.has("hr.manage") || actorEmployee.data?.id === detail.employee?.id, commission: access.permissions.has("employment.commission.manage"), deliverables: access.permissions.has("employment.deliverable.manage") || access.permissions.has("hr.manage"), performance: access.permissions.has("employment.performance.manage") || access.permissions.has("kpi.review") },
   });
 }
 

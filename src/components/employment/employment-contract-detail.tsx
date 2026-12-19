@@ -11,8 +11,8 @@ import { ReusableClauseField } from "@/components/employment/reusable-clause-fie
 import type { EmploymentClauseTemplate } from "@/lib/employment/clause-templates";
 
 type Row = Record<string, unknown>;
-type PermissionSet = { approve: boolean; publish: boolean; sign: boolean; archive: boolean; compensation: boolean; compensationRead: boolean; commission: boolean; deliverables: boolean; performance: boolean };
-type Detail = { agreement: Row; employee: Row; versions: Row[]; amendments: Row[]; compensation: Row[]; commissions: Row[]; commissionRules: Row[]; deliverables: Row[]; reviews: Row[]; employees: Row[]; templates: Row[]; clauseTemplates: EmploymentClauseTemplate[]; canManageTemplates: boolean; kpis: Row[]; canManage: boolean; canSeeHistory: boolean; isOwner: boolean; permissions: PermissionSet };
+type PermissionSet = { approve: boolean; publish: boolean; sign: boolean; inviteSignature: boolean; finalizeSign: boolean; finalizeApprove: boolean; archive: boolean; compensation: boolean; compensationRead: boolean; commission: boolean; deliverables: boolean; performance: boolean };
+type Detail = { agreement: Row; employee: Row; versions: Row[]; amendments: Row[]; compensation: Row[]; commissions: Row[]; commissionRules: Row[]; deliverables: Row[]; reviews: Row[]; employees: Row[]; templates: Row[]; clauseTemplates: EmploymentClauseTemplate[]; canManageTemplates: boolean; kpis: Row[]; canManage: boolean; canSeeHistory: boolean; isOwner: boolean; permissions: PermissionSet; signingRequest: Row; currentActorName: string };
 type Props = { agreementId: string };
 
 const panel = "rounded-2xl border border-[var(--betanor-border)] bg-white p-4 shadow-sm sm:p-6";
@@ -134,7 +134,8 @@ export function EmploymentContractDetail({ agreementId }: Props) {
   const [viewingRecord, setViewingRecord] = useState<EditableRecord | null>(null);
   const [viewingVersion, setViewingVersion] = useState<Row | null>(null);
   const [reason, setReason] = useState("");
-  const [signNote, setSignNote] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [companyConsent, setCompanyConsent] = useState(false);
 
   const reload = useCallback(async () => {
     setError("");
@@ -142,6 +143,7 @@ export function EmploymentContractDetail({ agreementId }: Props) {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) { setError(body.error || "Could not load this agreement."); return; }
     setDetail(body as Detail);
+    if (body.currentActorName) setCompanyName(String(body.currentActorName));
   }, [agreementId]);
 
   useEffect(() => {
@@ -152,6 +154,7 @@ export function EmploymentContractDetail({ agreementId }: Props) {
       if (!active) return;
       if (!response.ok) { setError(body.error || "Could not load this agreement."); return; }
       setDetail(body as Detail);
+      if (body.currentActorName) setCompanyName(String(body.currentActorName));
     })().catch((caught: unknown) => { if (active) setError(caught instanceof Error ? caught.message : "Could not load this agreement."); });
     return () => { active = false; };
   }, [agreementId]);
@@ -178,7 +181,7 @@ export function EmploymentContractDetail({ agreementId }: Props) {
       const response = await fetch(url, { method, headers: payload ? { "content-type": "application/json" } : undefined, body: payload ? JSON.stringify(payload) : undefined });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "The action could not be completed.");
-      setNotice(body.warning || "Saved successfully.");
+      setNotice(body.message || body.warning || "Saved successfully.");
       await reload();
       return body;
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The action could not be completed."); return null; }
@@ -247,23 +250,22 @@ export function EmploymentContractDetail({ agreementId }: Props) {
   }
 
   async function contractAction(action: string) {
-    if (action === "sign") {
-      const fileInput = document.getElementById("signed-agreement") as HTMLInputElement | null;
-      const file = fileInput?.files?.[0];
-      let signedDocumentPath: string | null = null;
-      if (file) {
-        const form = new FormData(); form.set("file", file);
-        const upload = await fetch(`/api/employment-contracts/${agreementId}/signed-document`, { method: "POST", body: form });
-        const result = await upload.json().catch(() => ({}));
-        if (!upload.ok) { setError(result.error || "Signed copy upload failed."); return; }
-        signedDocumentPath = result.path;
-      }
-      await send(`/api/employment-contracts/${agreementId}/actions`, "POST", { action, reason: signNote, signedDocumentPath });
-      setSignNote(""); return;
-    }
     const result = await send(`/api/employment-contracts/${agreementId}/actions`, "POST", { action, reason });
     if (action === "renew" && result?.agreement?.new_agreement?.id) router.push(`/workspace/employment-contracts/${result.agreement.new_agreement.id}`);
     setPendingAction(""); setReason("");
+  }
+
+  async function sendForEmployeeAcceptance() {
+    const result = await send(`/api/employment-contracts/${agreementId}/signing`, "POST", { action: "invite" });
+    if (result) await reload();
+  }
+
+  async function executeAgreement(companyAction: "sign" | "approve") {
+    if (!companyConsent) { setError("Confirm the company execution statement before continuing."); return; }
+    const result = await send(`/api/employment-contracts/${agreementId}/signing`, "POST", {
+      action: "execute", companyAction, name: companyName, consent: companyConsent,
+    });
+    if (result) { setCompanyConsent(false); await reload(); }
   }
 
   if (!detail) return <main className="mx-auto max-w-6xl px-4 py-8">{error ? <Message>{error}</Message> : <p className="text-sm text-[var(--betanor-muted)]">Loading employment agreement…</p>}</main>;
@@ -272,13 +274,13 @@ export function EmploymentContractDetail({ agreementId }: Props) {
 
   return <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
     <div className="flex flex-wrap items-center gap-2 text-sm"><Link href="/workspace/employment-contracts" className="font-medium text-[var(--betanor-blue)] hover:underline">Employment agreements</Link><span className="text-[var(--betanor-muted)]">/</span><span className="text-[var(--betanor-muted)]">{text(agreement?.contract_number)}</span></div>
-    <section className="flex flex-col justify-between gap-4 rounded-2xl bg-[var(--betanor-navy)] p-5 text-white sm:p-7 lg:flex-row lg:items-end"><div><div className="flex flex-wrap items-center gap-2"><p className="text-xs font-semibold uppercase tracking-[0.15em] text-blue-100">{text(agreement?.contract_number)}</p><Badge tone={status === "active" || status === "signed" ? "success" : status === "draft" ? "draft" : "info"}>{pretty(status)}</Badge></div><h1 className="mt-2 text-2xl font-semibold sm:text-3xl">{text(agreement?.title)}</h1><p className="mt-2 text-sm text-blue-100">{employeeName} · {text(detail.employee?.employee_number)} · {text(detail.employee?.position_title) || "Position not set"}</p></div><div className="flex flex-wrap gap-2">{agreement?.generated_pdf_path ? <a href={`/api/employment-contracts/${agreementId}/documents/pdf`}><Button variant="secondary">Download PDF</Button></a> : null}{agreement?.generated_docx_path ? <a href={`/api/employment-contracts/${agreementId}/documents/docx`}><Button variant="secondary">Download Word</Button></a> : null}</div></section>
+    <section className="flex flex-col justify-between gap-4 rounded-2xl bg-[var(--betanor-navy)] p-5 text-white sm:p-7 lg:flex-row lg:items-end"><div><div className="flex flex-wrap items-center gap-2"><p className="text-xs font-semibold uppercase tracking-[0.15em] text-blue-100">{text(agreement?.contract_number)}</p><Badge tone={status === "active" || status === "signed" ? "success" : status === "draft" ? "draft" : "info"}>{pretty(status)}</Badge></div><h1 className="mt-2 text-2xl font-semibold sm:text-3xl">{text(agreement?.title)}</h1><p className="mt-2 text-sm text-blue-100">{employeeName} · {text(detail.employee?.employee_number)} · {text(detail.employee?.position_title) || "Position not set"}</p></div><div className="flex flex-wrap gap-2">{detail.permissions.compensationRead ? <a href={`/api/employment-contracts/${agreementId}/documents/pdf`}><Button variant="secondary">Download PDF</Button></a> : null}{agreement?.generated_docx_path && detail.permissions.compensationRead ? <a href={`/api/employment-contracts/${agreementId}/documents/docx`}><Button variant="secondary">Download Word</Button></a> : null}</div></section>
     {error ? <Message>{error}</Message> : null}{notice ? <Message kind="success">{notice}</Message> : null}
 
     <nav aria-label="Agreement sections" className="flex gap-1 overflow-x-auto rounded-xl border border-[var(--betanor-border)] bg-white p-1">{tabs.map((item) => <button key={item} onClick={() => setTab(item)} className={`shrink-0 rounded-lg px-3 py-2 text-xs font-semibold capitalize sm:px-4 ${tab === item ? "bg-[var(--betanor-navy)] text-white" : "text-[var(--betanor-muted)] hover:bg-slate-50"}`}>{item}</button>)}</nav>
 
     {tab === "overview" ? <div className="space-y-5">
-      {!signed && detail.canManage ? <Card className={`${panel} !p-0`}><details open={canEdit}><summary className="cursor-pointer list-none px-4 py-4 font-semibold text-[var(--betanor-navy)] sm:px-6">{canEdit ? "Edit draft agreement" : "Agreement actions"} <span className="ml-2 text-xs font-normal text-[var(--betanor-muted)]">{canEdit ? "Fields are saved only while this agreement remains a draft." : "Advance the agreement through its controlled review and signature stages."}</span></summary>{canEdit ? <form onSubmit={saveDraft} className="grid gap-4 border-t border-[var(--betanor-border)] p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+      {!signed && (detail.canManage || detail.permissions.publish || detail.permissions.sign || detail.permissions.approve) ? <Card className={`${panel} !p-0`}><details open={canEdit}><summary className="cursor-pointer list-none px-4 py-4 font-semibold text-[var(--betanor-navy)] sm:px-6">{canEdit ? "Edit draft agreement" : "Agreement actions"} <span className="ml-2 text-xs font-normal text-[var(--betanor-muted)]">{canEdit ? "Fields are saved only while this agreement remains a draft." : "Advance the agreement through its controlled review and signature stages."}</span></summary>{canEdit ? <form onSubmit={saveDraft} className="grid gap-4 border-t border-[var(--betanor-border)] p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
         <FormField name="title" label="Agreement title" defaultValue={agreement?.title} required />
         <FormField name="starts_on" label="Start date" type="date" defaultValue={agreement?.starts_on} required />
         <FormField name="ends_on" label="End date" type="date" defaultValue={agreement?.ends_on} />
@@ -309,11 +311,21 @@ export function EmploymentContractDetail({ agreementId }: Props) {
         {status === "draft" ? <Button onClick={() => void contractAction("submit")} disabled={busy}>Submit for review</Button> : null}
         {status === "in_review" && detail.permissions.approve ? <Button onClick={() => void contractAction("approve")} disabled={busy}>Approve</Button> : null}
         {status === "approved" && detail.permissions.publish ? <Button onClick={() => void contractAction("publish")} disabled={busy}>Generate, publish & notify</Button> : null}
-        {status === "published" && detail.permissions.sign ? <div className="grid w-full gap-3 sm:grid-cols-[1fr_1fr_auto]"><label className="block text-xs font-semibold text-[var(--betanor-muted)]">Signature note<input value={signNote} onChange={(event) => setSignNote(event.target.value)} className={`${field} mt-1`} placeholder="I have reviewed and signed this agreement" /></label><label className="block text-xs font-semibold text-[var(--betanor-muted)]">Signed PDF copy (optional)<input id="signed-agreement" type="file" accept="application/pdf,.pdf" className={`${field} mt-1`} /></label><Button className="self-end" disabled={busy || !signNote.trim()} onClick={() => void contractAction("sign")}>Record signature</Button></div> : null}
         {status === "signed" || status === "suspended" ? <Button onClick={() => void contractAction("activate")} disabled={busy}>Activate agreement</Button> : null}
         {status === "active" ? <><Button variant="outline" onClick={() => setPendingAction("suspend")}>Suspend</Button><Button variant="outline" onClick={() => setPendingAction("renew")}>Create renewal</Button><Button variant="outline" onClick={() => setPendingAction("complete")}>Mark completed</Button><Button variant="outline" onClick={() => setPendingAction("terminate")}>Terminate</Button></> : null}
         {["draft","in_review","approved","published","cancelled","completed","terminated","renewed","expired"].includes(status) && detail.permissions.archive ? <Button variant="outline" onClick={() => setPendingAction("archive")}>Archive</Button> : null}
         {status === "draft" && detail.canManage ? <Button variant="ghost" onClick={() => setPendingAction("delete")}>Delete draft</Button> : null}
+        {status === "published" ? <section className="w-full basis-full space-y-4 border-t border-[var(--betanor-border)] pt-4">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start"><div><h3 className="font-semibold text-[var(--betanor-navy)]">Employee acceptance and company execution</h3><p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--betanor-muted)]">Email the employee a one-time review link and branded PDF. After the employee accepts, an authorized company signer or approver can complete the agreement. Finalized PDFs are immutable.</p></div><Badge tone={text(detail.signingRequest?.status)==="completed"?"success":text(detail.signingRequest?.status)==="employee_signed"||text(detail.signingRequest?.status)==="finalizing"?"warning":"info"}>{pretty(text(detail.signingRequest?.status)||"not sent")}</Badge></div>
+          {detail.signingRequest?.employee_email ? <p className="text-sm text-[var(--betanor-muted)]">Employee: <span className="font-semibold text-[var(--betanor-text)]">{text(detail.signingRequest.employee_email)}</span>{detail.signingRequest.sent_at ? ` · Sent ${new Date(text(detail.signingRequest.sent_at)).toLocaleString("en-ET", { timeZone: "Africa/Addis_Ababa" })}` : ""}{detail.signingRequest.expires_at ? ` · Expires ${new Date(text(detail.signingRequest.expires_at)).toLocaleString("en-ET", { timeZone: "Africa/Addis_Ababa" })}` : ""}</p> : null}
+          {detail.permissions.inviteSignature && !["employee_signed","finalizing","completed"].includes(text(detail.signingRequest?.status)) ? <Button disabled={busy} onClick={() => void sendForEmployeeAcceptance()}>{["pending","sending"].includes(text(detail.signingRequest?.status))?"Resend signing link":"Email agreement to employee"}</Button> : null}
+          {detail.signingRequest?.status==="failed" ? <p className="text-sm text-rose-700">Email delivery did not complete. Check the connected mailbox, then resend the link.</p> : null}
+          {["employee_signed","finalizing"].includes(text(detail.signingRequest?.status)) ? <div className="grid gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:grid-cols-2">
+            <div className="sm:col-span-2"><p className="font-semibold text-emerald-950">Employee acceptance recorded</p><p className="mt-1 text-sm text-emerald-900">{text(detail.signingRequest.employee_typed_name)} · {new Date(text(detail.signingRequest.employee_signed_at)).toLocaleString("en-ET", { timeZone: "Africa/Addis_Ababa" })} East Africa Time</p></div>
+            {(detail.permissions.finalizeSign||detail.permissions.finalizeApprove) ? <><label className="block text-xs font-semibold text-[var(--betanor-muted)]">Your full name as shown in your Betanor profile<input value={companyName} onChange={(event)=>setCompanyName(event.target.value)} autoComplete="name" className={`${field} mt-1`} /></label><label className="flex items-start gap-2 pt-5 text-sm leading-5 text-[var(--betanor-text)]"><input type="checkbox" checked={companyConsent} onChange={(event)=>setCompanyConsent(event.target.checked)} className="mt-0.5" />I confirm that I am authorized to execute or approve this employment agreement for Betanor.</label><div className="flex flex-wrap gap-2 sm:col-span-2">{detail.permissions.finalizeSign ? <Button disabled={busy||!companyName.trim()||!companyConsent} onClick={()=>void executeAgreement("sign")}>{busy?"Finalizing…":"CEO / authorized signer: sign & finalize"}</Button> : null}{detail.permissions.finalizeApprove ? <Button variant="outline" disabled={busy||!companyName.trim()||!companyConsent} onClick={()=>void executeAgreement("approve")}>{busy?"Finalizing…":"Authorized approver: approve & finalize"}</Button> : null}</div></> : <p className="text-sm text-[var(--betanor-muted)]">The agreement is ready for a user with company sign or approval permission.</p>}
+          </div> : null}
+          {detail.permissions.inviteSignature && ["pending","sending"].includes(text(detail.signingRequest?.status)) ? <p className="text-xs text-[var(--betanor-muted)]">The employee can review and accept from the email link without a username or password. The secure link is single-use and expires after seven days.</p> : null}
+        </section> : null}
       </div>}</details></Card> : null}
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{[["Agreement date",text(agreement?.contract_date)],["Term",`${text(agreement?.starts_on)} → ${text(agreement?.ends_on) || "Ongoing"}`],["Arrangement",pretty(agreement?.work_arrangement)],["Weekly hours",`${text(agreement?.weekly_hours)} hours`]].map(([title,value]) => <Card key={title} className="p-4"><p className="text-xs font-medium text-[var(--betanor-muted)]">{title}</p><p className="mt-1 text-sm font-semibold capitalize text-[var(--betanor-navy)]">{value}</p></Card>)}</section>
       <Card className={panel}><h2 className="text-lg font-semibold text-[var(--betanor-navy)]">People and organization</h2><dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[["Employee",employeeName],["Employee ID",text(detail.employee?.employee_number)],["Email",text(detail.employee?.work_email)],["Department",text(detail.employee?.department_name)],["Position",text(detail.employee?.position_title)],["Reporting manager",text(detail.employee?.manager_name) || "Not assigned"]].map(([key,value]) => <div key={key}><dt className="text-xs text-[var(--betanor-muted)]">{key}</dt><dd className="mt-1 text-sm font-medium text-[var(--betanor-text)]">{value || "—"}</dd></div>)}</dl></Card>

@@ -18,7 +18,7 @@ const GUEST_SESSION_KEY = "betanor-chat-session";
 
 export function CustomerChatWidget(props: { customerId?: string | null } = {}) {
   const pathname = usePathname();
-  if (pathname.startsWith("/workspace")) return null;
+  if (pathname.startsWith("/workspace") || pathname.startsWith("/employment/sign")) return null;
   return <CustomerChatWidgetContent {...props} />;
 }
 

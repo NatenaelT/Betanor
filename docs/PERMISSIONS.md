@@ -199,7 +199,8 @@ The application uses email.read, email.send, email.read_all, and email.manage. M
 | `employment.contract.manage` | Create/edit draft agreements | HR, admins |
 | `employment.contract.approve` | Approve agreements/amendments | HR managers, management |
 | `employment.contract.publish` | Generate/publish official documents | HR managers, admins |
-| `employment.contract.sign` | Record an authorized signature | Assigned signatory, selected admins |
+| `employment.contract.sign` | Electronically sign and finalize after employee acceptance | CEO/authorized company signers |
+| `email.send` + `employment.contract.publish` | Email a one-time employee signing link and branded agreement PDF | HR publishers, selected admins |
 | `employment.contract.archive` | Suspend, complete, terminate, archive | HR managers, management |
 | `employment.template.manage` | Manage agreement and scope templates | HR, admins |
 | `employment.compensation.read` | Read compensation history | Finance, HR, management |

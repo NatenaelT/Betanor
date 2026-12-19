@@ -52,6 +52,17 @@ export type EmploymentPerson = {
   position_title?: string | null;
 };
 
+export type EmploymentExecutionRecord = {
+  employeeName: string;
+  employeeEmail: string;
+  employeeSignedAt: string;
+  employeeDocumentHash: string;
+  companyAction: "sign" | "approve";
+  companySignerName: string;
+  companySignerTitle: string;
+  companySignedAt: string;
+};
+
 function escapeHtml(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
@@ -61,7 +72,16 @@ function section(title: string, text: string | null | undefined) {
   return value ? `<h3>${escapeHtml(title)}</h3><p>${escapeHtml(value).replaceAll("\n", "<br>")}</p>` : "";
 }
 
-export function employmentAgreementLetter(agreement: EmploymentAgreement, employee: EmploymentPerson, workspace: { id: string; name: string; legal_name?: string | null; registered_address?: string | null; tin?: string | null; vat_registration_number?: string | null; timezone?: string | null }, signatory?: EmploymentPerson | null): LetterRecord {
+function ethiopianTimestamp(value: string) {
+  return new Intl.DateTimeFormat("en-ET", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Addis_Ababa" }).format(new Date(value));
+}
+
+function executionSection(record: EmploymentExecutionRecord) {
+  const action = record.companyAction === "sign" ? "Electronically signed" : "Electronically approved";
+  return `<hr/><h2>Execution record</h2><p><strong>Employee acceptance</strong><br/>${escapeHtml(record.employeeName)} (${escapeHtml(record.employeeEmail)})<br/>Accepted using a single-use secure email link on ${escapeHtml(ethiopianTimestamp(record.employeeSignedAt))} East Africa Time.</p><p><strong>Betanor company execution</strong><br/>${escapeHtml(action)} by ${escapeHtml(record.companySignerName)}, ${escapeHtml(record.companySignerTitle)}<br/>${escapeHtml(ethiopianTimestamp(record.companySignedAt))} East Africa Time.</p><p>Employee-reviewed document SHA-256: ${escapeHtml(record.employeeDocumentHash)}.<br/>The final executed PDF SHA-256 is preserved in the Betanor agreement register. This record documents electronic acceptance and is not a certified digital signature.</p>`;
+}
+
+export function employmentAgreementLetter(agreement: EmploymentAgreement, employee: EmploymentPerson, workspace: { id: string; name: string; legal_name?: string | null; registered_address?: string | null; tin?: string | null; vat_registration_number?: string | null; timezone?: string | null }, signatory?: EmploymentPerson | null, execution?: EmploymentExecutionRecord): LetterRecord {
   const employeeName = `${employee.first_name} ${employee.last_name}`.trim();
   const benefits = Array.isArray(agreement.benefits) ? agreement.benefits.filter((value): value is string => typeof value === "string" && Boolean(value.trim())) : [];
   const benefitsHtml = benefits.length ? `<h3>Benefits and allowances</h3><ul>${benefits.map((benefit) => `<li>${escapeHtml(benefit)}</li>`).join("")}</ul>` : "";
@@ -83,6 +103,7 @@ export function employmentAgreementLetter(agreement: EmploymentAgreement, employ
     agreement.notice_period_days !== null ? section("Notice period", `${agreement.notice_period_days} calendar days, subject to the applicable agreement and law.`) : "",
     section("Additional terms", agreement.special_terms),
     `<p>The employee and Betanor confirm that they have reviewed the agreement and will follow the approved terms and applicable Ethiopian law.</p>`,
+    execution ? executionSection(execution) : "",
   ].filter(Boolean).join("");
   const base = {
     id: agreement.id, workspace_id: agreement.workspace_id, reference_number: agreement.contract_number,
@@ -92,8 +113,8 @@ export function employmentAgreementLetter(agreement: EmploymentAgreement, employ
     recipient_organization: workspace.legal_name || workspace.name, recipient_address: workspace.registered_address ?? null,
     recipient_email: employee.work_email ?? null, cc: null,
     subject: agreement.title, salutation: `Dear ${employeeName},`, body_html: sanitizeLetterHtml(body), closing: "Sincerely,",
-    signatory: signatory ? `${signatory.first_name} ${signatory.last_name}`.trim() : "Authorized Signatory",
-    signatory_title: signatory?.position_title ?? "Authorized Signatory", signature_image_data_url: null, stamp_image_data_url: null,
+    signatory: execution?.companySignerName || (signatory ? `${signatory.first_name} ${signatory.last_name}`.trim() : "Authorized Signatory"),
+    signatory_title: execution?.companySignerTitle || signatory?.position_title || "Authorized Signatory", signature_image_data_url: null, stamp_image_data_url: null,
     signed_by: null, signed_at: null, internal_notes: null, tags: ["employment", agreement.employment_type],
     customer_id: null, employee_id: employee.id, tender_id: null, project_id: null, contract_id: null, quotation_id: null,
     rfq_id: null, source_letter_id: null, related_type: null, status: "PUBLISHED" as const,
@@ -104,8 +125,8 @@ export function employmentAgreementLetter(agreement: EmploymentAgreement, employ
   return base as unknown as LetterRecord;
 }
 
-export function generateEmploymentAgreementPdf(agreement: EmploymentAgreement, employee: EmploymentPerson, workspace: Parameters<typeof employmentAgreementLetter>[2], signatory?: EmploymentPerson | null) {
-  const letter = employmentAgreementLetter(agreement, employee, workspace, signatory);
+export function generateEmploymentAgreementPdf(agreement: EmploymentAgreement, employee: EmploymentPerson, workspace: Parameters<typeof employmentAgreementLetter>[2], signatory?: EmploymentPerson | null, execution?: EmploymentExecutionRecord) {
+  const letter = employmentAgreementLetter(agreement, employee, workspace, signatory, execution);
   return generateLetterPdf(letter, workspace);
 }
 

@@ -14,6 +14,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = parseJsonObject(await request.json().catch(() => ({})));
   const action = typeof body.action === "string" ? body.action : "";
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 3000) : "";
+  if (action === "sign") return fail("Use the employee acceptance and company execution workflow to finalize this agreement.", 409);
   if (action === "publish") {
     if (!access.permissions.has("employment.contract.publish")) return fail("Publish permission is required.", 403);
     const { data: detail, error: detailError } = await getEmploymentAgreement(supabase, id);
@@ -42,12 +43,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     ]);
     if (pdfUpload.error || docxUpload.error) return fail(pdfUpload.error?.message || docxUpload.error?.message || "The agreement documents could not be saved.", 400);
     const { data, error } = await supabase.rpc("publish_employment_contract", { p_contract_id: id, p_pdf_path: pdfPath, p_docx_path: docxPath });
-    if (error) return fail(error.message, error.code === "42501" ? 403 : 400);
-    return NextResponse.json({ agreement: data });
-  }
-  if (action === "sign") {
-    const signedPath = typeof body.signedDocumentPath === "string" ? body.signedDocumentPath : null;
-    const { data, error } = await supabase.rpc("record_employment_contract_signature", { p_contract_id: id, p_signature_note: reason, p_signed_document_path: signedPath });
     if (error) return fail(error.message, error.code === "42501" ? 403 : 400);
     return NextResponse.json({ agreement: data });
   }

@@ -323,6 +323,8 @@ erDiagram
   EMPLOYEE ||--o{ EMPLOYMENT_CONTRACT : has
   EMPLOYMENT_CONTRACT_TEMPLATE ||--o{ EMPLOYMENT_CONTRACT : seeds
   EMPLOYMENT_CONTRACT ||--o{ EMPLOYMENT_CONTRACT_VERSION : snapshots
+  EMPLOYMENT_CONTRACT ||--o{ EMPLOYMENT_CONTRACT_SIGNING_REQUEST : executes
+  EMPLOYMENT_CONTRACT_SIGNING_REQUEST ||--o{ EMPLOYMENT_CONTRACT_SIGNATURE_EVENT : records
   EMPLOYMENT_CONTRACT ||--o{ EMPLOYMENT_CONTRACT_AMENDMENT : amends
   EMPLOYMENT_CONTRACT ||--o{ EMPLOYMENT_COMPENSATION_ITEM : prices
   EMPLOYMENT_CONTRACT ||--o{ EMPLOYMENT_COMMISSION_RULE : defines
@@ -351,5 +353,7 @@ Approved compensation items are effective-dated. Commission rules define earning
 Payroll remains in the existing payroll cycles and payslips. Approved compensation and commission records seed editable drafts. Effective-dated statutory rules are append-only for future dates. Publishing marks included commissions paid and creates a balanced draft finance journal for the existing Finance approval workflow; it does not post the journal automatically. Private PDF/DOCX and signed PDFs are held in a dedicated private storage bucket. Database transition functions, RLS, and storage policies protect drafts, approvals, and signed agreement content.
 
 `employment_contracts.salary_amount` has no direct authenticated SELECT grant. A permission-checked RPC returns salary only to the employee, compensation/payroll-authorized staff, or HR management. Version snapshots and amendment JSON stay server-only, and private agreement downloads use the same compensation-aware access rule.
+
+Email-link execution reuses each `employment_contracts` row and adds private `employment_contract_signing_requests` and immutable `employment_contract_signature_events`. Requests retain frozen agreement, employee, signatory, and company-setting snapshots; a SHA-256 hash of the single-use token; employee consent and timestamp; company signer/action and timestamp; and the final PDF path/hash. RLS denies direct table access. Only narrowly scoped RPCs can create, accept, prepare, and complete the signing request. The raw bearer token is never stored; invitation email logs omit the link. The signed PDF remains in the existing private agreement bucket, and the employee’s normal self-service permission controls portal download.
 
 Reminder preferences are workspace-scoped day-offset arrays for agreement expiry, probation end, deliverable due date, and next review. The scheduled processor creates idempotent in-app notices using the existing notification table. `employment_review_notice_events` and `employment_notice_events` prevent repeat notices for the same event/date. Offsets are editable by authorized HR/Admin users; email/Telegram channels for these new reminders are not yet wired into a delivery worker.
