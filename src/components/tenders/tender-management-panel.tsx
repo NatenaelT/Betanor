@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { TenderRegistrationForm } from "@/components/tenders/tender-registration-form";
 import { TenderViewDialog } from "@/components/tenders/tender-view-dialog";
@@ -108,6 +108,30 @@ export function TenderManagementPanel({
   const [deletingTenderId, setDeletingTenderId] = useState<string | null>(null);
   const [actionTenderId, setActionTenderId] = useState<string | null>(null);
   const [processingTenderId, setProcessingTenderId] = useState<string | null>(null);
+  const [searchDraft, setSearchDraft] = useState(query);
+  const filterFormRef = useRef<HTMLFormElement>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+  }, []);
+
+  function updateFilters(searchValue = searchDraft) {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    const form = filterFormRef.current;
+    if (!form) return;
+    const params = new URLSearchParams();
+    new FormData(form).forEach((rawValue, key) => {
+      if (typeof rawValue !== "string") return;
+      const value = rawValue.trim();
+      if (value && key !== "q") params.set(key, value);
+    });
+    const cleanSearch = searchValue.trim();
+    if (cleanSearch) params.set("q", cleanSearch);
+    const queryString = params.toString();
+    router.replace(`/workspace/tenders${queryString ? `?${queryString}` : ""}`, { scroll: false });
+  }
 
   async function deleteTender(tender: Tender) {
     const approved = await confirm({
@@ -261,16 +285,16 @@ export function TenderManagementPanel({
         <nav aria-label="Tender lists" className="mt-4 flex flex-wrap gap-2 border-b border-[var(--betanor-border)] pb-3">
         {[ ["all", "All active"], ["drafts", "Draft Tenders"], ["management", "Tender Management"], ["submitted", "Submitted Tenders"], ["archived", "Archived Tenders"] ].map(([value, label]) => <Link key={value} href={viewHref(value)} prefetch={false} aria-current={viewFilter === value ? "page" : undefined} className={`inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold ${viewFilter === value ? "bg-[var(--betanor-navy)] text-white" : "border border-[var(--betanor-border)] text-[var(--betanor-muted)] hover:bg-slate-50"}`}>{label}</Link>)}
         </nav>
-        <form method="get" action="/workspace/tenders" className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
+        <form ref={filterFormRef} onSubmit={(event) => { event.preventDefault(); updateFilters(); }} className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
           <input type="hidden" name="view" value={viewFilter} />
-          <Input aria-label="Search tenders" name="q" defaultValue={query} maxLength={80} placeholder="Search title, organization, reference" className="sm:col-span-2 2xl:col-span-2" />
-          <select aria-label="Filter tenders by status" name="status" defaultValue={statusFilter} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All statuses</option>{tenderStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-          <select aria-label="Filter tenders by category" name="category" defaultValue={categoryFilter} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All categories</option>{tenderCategories.map((category) => <option key={category} value={category}>{category}</option>)}</select>
-          <select aria-label="Filter tenders by source" name="source" defaultValue={sourceFilter} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All sources</option><option value="MANUAL">Manual</option><option value="CRAWLED">Crawler import</option></select>
-          <select aria-label="Sort tenders by" name="sort" defaultValue={sort} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="deadline">Deadline</option><option value="title">Title</option><option value="organization">Organization</option><option value="score">AI score</option><option value="created">Recently created</option></select>
-          <select aria-label="Sort direction" name="direction" defaultValue={direction} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
-          <select aria-label="Rows per page" name="size" defaultValue={String(pageSize)} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="10">10 per page</option><option value="25">25 per page</option><option value="50">50 per page</option><option value="100">100 per page</option></select>
-          <div className="flex flex-wrap gap-2 2xl:col-span-8"><Button type="submit" size="sm">Apply filters</Button><Link href={viewFilter === "all" ? "/workspace/tenders" : `/workspace/tenders?view=${viewFilter}`} className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold text-[var(--betanor-muted)] hover:bg-slate-50">Clear</Link></div>
+          <Input aria-label="Search tenders" name="q" value={searchDraft} onChange={(event) => { const value = event.target.value; setSearchDraft(value); if (searchTimer.current) clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => updateFilters(value), 350); }} maxLength={80} placeholder="Search title, organization, reference" className="sm:col-span-2 2xl:col-span-2" />
+          <select aria-label="Filter tenders by status" name="status" value={statusFilter} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All statuses</option>{tenderStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          <select aria-label="Filter tenders by category" name="category" value={categoryFilter} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All categories</option>{tenderCategories.map((category) => <option key={category} value={category}>{category}</option>)}</select>
+          <select aria-label="Filter tenders by source" name="source" value={sourceFilter} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All sources</option><option value="MANUAL">Manual</option><option value="CRAWLED">Crawler import</option></select>
+          <select aria-label="Sort tenders by" name="sort" value={sort} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="deadline">Deadline</option><option value="title">Title</option><option value="organization">Organization</option><option value="score">AI score</option><option value="created">Recently created</option></select>
+          <select aria-label="Sort direction" name="direction" value={direction} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
+          <select aria-label="Rows per page" name="size" value={String(pageSize)} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="10">10 per page</option><option value="25">25 per page</option><option value="50">50 per page</option><option value="100">100 per page</option></select>
+          <div className="flex flex-wrap gap-2 2xl:col-span-8"><Link href={viewFilter === "all" ? "/workspace/tenders" : `/workspace/tenders?view=${viewFilter}`} onClick={() => { if (searchTimer.current) clearTimeout(searchTimer.current); setSearchDraft(""); }} className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold text-[var(--betanor-muted)] hover:bg-slate-50">Clear filters</Link></div>
         </form>
       </div>
 
