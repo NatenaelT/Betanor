@@ -109,8 +109,10 @@ export function TenderManagementPanel({
   const [actionTenderId, setActionTenderId] = useState<string | null>(null);
   const [processingTenderId, setProcessingTenderId] = useState<string | null>(null);
   const [searchDraft, setSearchDraft] = useState(query);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const filterFormRef = useRef<HTMLFormElement>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeFilterCount = [query, statusFilter !== "all", categoryFilter !== "all", sourceFilter !== "all"].filter(Boolean).length;
 
   useEffect(() => () => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
@@ -285,7 +287,16 @@ export function TenderManagementPanel({
         <nav aria-label="Tender lists" className="mt-4 flex flex-wrap gap-2 border-b border-[var(--betanor-border)] pb-3">
         {[ ["all", "All active"], ["drafts", "Draft Tenders"], ["management", "Tender Management"], ["submitted", "Submitted Tenders"], ["archived", "Archived Tenders"] ].map(([value, label]) => <Link key={value} href={viewHref(value)} prefetch={false} aria-current={viewFilter === value ? "page" : undefined} className={`inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold ${viewFilter === value ? "bg-[var(--betanor-navy)] text-white" : "border border-[var(--betanor-border)] text-[var(--betanor-muted)] hover:bg-slate-50"}`}>{label}</Link>)}
         </nav>
-        <form ref={filterFormRef} onSubmit={(event) => { event.preventDefault(); updateFilters(); }} className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
+        <div className="mt-3 flex items-center justify-between lg:hidden">
+          <span className="text-xs text-[var(--betanor-muted)]">Filter the tender list</span>
+          <button type="button" aria-label={mobileFiltersOpen ? "Hide tender filters" : "Show tender filters"} aria-expanded={mobileFiltersOpen} aria-controls="tender-filter-controls" onClick={() => setMobileFiltersOpen((open) => !open)} className={`inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${activeFilterCount ? "border-[var(--betanor-gold)] bg-amber-50 text-[var(--betanor-navy)]" : "border-[var(--betanor-border)] bg-white text-[var(--betanor-navy)] hover:bg-slate-50"}`}>
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="size-4"><path d="M3 4h14l-5.4 6.1v4.4l-3.2 1.7v-6.1L3 4Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+            <span>Filters</span>
+            {activeFilterCount ? <span className="grid size-5 place-items-center rounded-full bg-[var(--betanor-gold)] text-[10px] font-bold text-[var(--betanor-navy)]">{activeFilterCount}</span> : null}
+            <span aria-hidden="true" className={`text-[10px] transition-transform ${mobileFiltersOpen ? "rotate-180" : ""}`}>⌄</span>
+          </button>
+        </div>
+        <form id="tender-filter-controls" ref={filterFormRef} onSubmit={(event) => { event.preventDefault(); updateFilters(); }} className={`${mobileFiltersOpen ? "mt-3 grid" : "hidden"} gap-2 sm:grid-cols-2 lg:mt-4 lg:grid lg:grid-cols-4 2xl:grid-cols-8`}>
           <input type="hidden" name="view" value={viewFilter} />
           <Input aria-label="Search tenders" name="q" value={searchDraft} onChange={(event) => { const value = event.target.value; setSearchDraft(value); if (searchTimer.current) clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => updateFilters(value), 350); }} maxLength={80} placeholder="Search title, organization, reference" className="sm:col-span-2 2xl:col-span-2" />
           <select aria-label="Filter tenders by status" name="status" value={statusFilter} onChange={() => updateFilters()} className="min-h-10 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-sm text-[var(--betanor-navy)]"><option value="all">All statuses</option>{tenderStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
