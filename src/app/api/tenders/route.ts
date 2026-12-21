@@ -75,7 +75,8 @@ export async function GET(request: Request) {
     .order(column, { ascending, nullsFirst: false })
     .order("id", { ascending: true });
   if (view === "drafts") query = query.in("status", ["DRAFT", "GO_NO_GO"]).is("archived_at", null);
-  else if (view === "management") query = query.not("status", "in", '("DRAFT","GO_NO_GO","CANCELLED")').is("archived_at", null);
+  else if (view === "management") query = query.not("status", "in", '("DRAFT","GO_NO_GO","SUBMITTED","UNDER_EVALUATION","AWARDED","LOST","CANCELLED")').is("archived_at", null);
+  else if (view === "submitted") query = query.in("status", ["SUBMITTED", "UNDER_EVALUATION", "AWARDED", "LOST"]).is("archived_at", null);
   else if (view === "archived") query = query.not("archived_at", "is", null);
   else query = query.is("archived_at", null);
   if (term) query = query.or(`reference_number.ilike.%${term}%,title.ilike.%${term}%,procuring_organization.ilike.%${term}%`);

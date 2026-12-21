@@ -119,7 +119,8 @@ export function TenderDetailPanel({
     }
     const approved = await confirm({ title: "Finalize tender submission?", description: "Mark this tender as submitted? The final submission snapshot will be preserved.", confirmLabel: "Finalize submission" });
     if (!approved) return;
-    await post(`/api/tenders/${tender.id}/submission`, {});
+    const result = await request(`/api/tenders/${tender.id}/submission`, "POST", {});
+    if (result) router.push("/workspace/tenders?view=submitted");
   }
 
   async function updateComplete(item: Requirement) {

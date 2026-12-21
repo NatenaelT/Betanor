@@ -247,7 +247,7 @@ export function TenderManagementPanel({
       </Card>)}
     </section>
 
-    {canCreate ? <Card className="mt-5 overflow-hidden">
+    {canCreate && viewFilter !== "submitted" ? <Card className="mt-5 overflow-hidden">
       <button type="button" onClick={() => setCreateOpen((open) => !open)} aria-expanded={createOpen} className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-slate-50 sm:px-5">
         <span><span className="block font-semibold text-[var(--betanor-navy)]">Register a tender</span><span className="mt-1 block text-sm text-[var(--betanor-muted)]">Review, complete, and register crawled or manually entered procurement data.</span></span>
         <span className="grid size-9 shrink-0 place-items-center rounded-full border border-[var(--betanor-border)] text-lg text-[var(--betanor-navy)]">{createOpen ? "−" : "+"}</span>
@@ -257,9 +257,9 @@ export function TenderManagementPanel({
 
     <Card className="mt-5 overflow-hidden">
       <div className="border-b border-[var(--betanor-border)] bg-white px-4 py-4 sm:px-5">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="font-semibold text-[var(--betanor-navy)]">Registered tender list</h2><p className="mt-1 text-xs text-[var(--betanor-muted)]">{loadError ? "The register could not be loaded." : totalCount ? `Showing ${firstResult}–${lastResult} of ${totalCount} tenders` : "No matching tenders"}</p></div><span className="text-xs text-[var(--betanor-muted)]">Page {page} of {pageCount}</span></div>
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="font-semibold text-[var(--betanor-navy)]">{viewFilter === "submitted" ? "Submitted tender register" : "Registered tender list"}</h2><p className="mt-1 text-xs text-[var(--betanor-muted)]">{loadError ? "The register could not be loaded." : totalCount ? `Showing ${firstResult}–${lastResult} of ${totalCount} tenders` : "No matching tenders"}</p></div><span className="text-xs text-[var(--betanor-muted)]">Page {page} of {pageCount}</span></div>
         <nav aria-label="Tender lists" className="mt-4 flex flex-wrap gap-2 border-b border-[var(--betanor-border)] pb-3">
-          {[ ["all", "All active"], ["drafts", "Draft Tenders"], ["management", "Tender Management"], ["archived", "Archived Tenders"] ].map(([value, label]) => <Link key={value} href={viewHref(value)} prefetch={false} aria-current={viewFilter === value ? "page" : undefined} className={`inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold ${viewFilter === value ? "bg-[var(--betanor-navy)] text-white" : "border border-[var(--betanor-border)] text-[var(--betanor-muted)] hover:bg-slate-50"}`}>{label}</Link>)}
+        {[ ["all", "All active"], ["drafts", "Draft Tenders"], ["management", "Tender Management"], ["submitted", "Submitted Tenders"], ["archived", "Archived Tenders"] ].map(([value, label]) => <Link key={value} href={viewHref(value)} prefetch={false} aria-current={viewFilter === value ? "page" : undefined} className={`inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold ${viewFilter === value ? "bg-[var(--betanor-navy)] text-white" : "border border-[var(--betanor-border)] text-[var(--betanor-muted)] hover:bg-slate-50"}`}>{label}</Link>)}
         </nav>
         <form method="get" action="/workspace/tenders" className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
           <input type="hidden" name="view" value={viewFilter} />
@@ -296,7 +296,7 @@ export function TenderManagementPanel({
           <dl className="grid grid-cols-1 gap-x-3 gap-y-2 rounded-xl bg-slate-50 p-3 text-xs min-[420px]:grid-cols-2"><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Submission deadline</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{deadlineLabel(tender.submission_deadline)}</dd></div><div className="min-w-0"><dt className="text-[var(--betanor-muted)]">Decision status</dt><dd className="mt-0.5 break-words font-medium text-[var(--betanor-navy)]">{decisionLabel(tender)}</dd></div></dl>
           <div className="min-w-0">{rowActions(tender)}</div>
         </article>)}</div>
-      </> : <p className="px-5 py-12 text-center text-sm text-[var(--betanor-muted)]">{query || statusFilter !== "all" || categoryFilter !== "all" || sourceFilter !== "all" ? "No tenders match these filters." : "No tenders are registered yet."}</p>}
+      </> : <p className="px-5 py-12 text-center text-sm text-[var(--betanor-muted)]">{query || statusFilter !== "all" || categoryFilter !== "all" || sourceFilter !== "all" ? "No tenders match these filters." : viewFilter === "submitted" ? "No tenders have been submitted yet." : "No tenders are registered yet."}</p>}
 
       <nav aria-label="Tender pagination" className="flex flex-col gap-3 border-t border-[var(--betanor-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <span className="text-xs text-[var(--betanor-muted)]">{totalCount ? `Showing ${firstResult}–${lastResult} of ${totalCount} · Page ${page} of ${pageCount}` : "0 records"}</span>

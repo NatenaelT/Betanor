@@ -10,7 +10,7 @@ import { resolveWorkspace } from "@/lib/workspace-context";
 export const dynamic = "force-dynamic";
 
 const pageSizes = new Set([10, 25, 50, 100]);
-const tenderViews = new Set(["all", "drafts", "management", "archived"]);
+const tenderViews = new Set(["all", "drafts", "management", "submitted", "archived"]);
 const sortColumns: Record<string, string> = {
   deadline: "submission_deadline",
   title: "title",
@@ -48,7 +48,8 @@ export default async function TendersPage({ searchParams }: {
     .order(sortColumns[sort], { ascending: direction === "asc", nullsFirst: false })
     .order("id", { ascending: true });
   if (view === "drafts") registerQuery = registerQuery.in("status", ["DRAFT", "GO_NO_GO"]).is("archived_at", null);
-  else if (view === "management") registerQuery = registerQuery.not("status", "in", '("DRAFT","GO_NO_GO","CANCELLED")').is("archived_at", null);
+  else if (view === "management") registerQuery = registerQuery.not("status", "in", '("DRAFT","GO_NO_GO","SUBMITTED","UNDER_EVALUATION","AWARDED","LOST","CANCELLED")').is("archived_at", null);
+  else if (view === "submitted") registerQuery = registerQuery.in("status", ["SUBMITTED", "UNDER_EVALUATION", "AWARDED", "LOST"]).is("archived_at", null);
   else if (view === "archived") registerQuery = registerQuery.not("archived_at", "is", null);
   else registerQuery = registerQuery.is("archived_at", null);
   if (search) registerQuery = registerQuery.or(`reference_number.ilike.%${search}%,title.ilike.%${search}%,procuring_organization.ilike.%${search}%`);
@@ -60,7 +61,7 @@ export default async function TendersPage({ searchParams }: {
     registerQuery.range((requestedPage - 1) * pageSize, requestedPage * pageSize - 1),
     supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).not("status", "in", '("SUBMITTED","UNDER_EVALUATION","AWARDED","LOST","CANCELLED")'),
     supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).gt("submission_deadline", new Date().toISOString()),
-    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).in("status", ["SUBMITTED", "AWARDED"]),
+    supabase.from("tenders").select("id", { count: "exact", head: true }).eq("workspace_id", access.workspaceId).is("archived_at", null).in("status", ["SUBMITTED", "UNDER_EVALUATION", "AWARDED", "LOST"]),
     access.permissions.has("tender.create") || access.permissions.has("tender.edit")
       ? supabase.from("departments").select("id,name").eq("workspace_id", access.workspaceId).eq("status", "active").order("name")
       : Promise.resolve({ data: [] }),
