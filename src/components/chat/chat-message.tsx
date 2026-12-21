@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 
 import { useAppDialog } from "@/components/ui/app-dialog-provider";
+import { LinkifiedText } from "@/components/ui/linkified-text";
 import { createClient } from "@/lib/supabase/client";
 
 export type ChatMessageRecord = {
@@ -98,7 +99,7 @@ export function ChatMessage({ message, viewerId, compact = false, canPin = false
   return <article className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
     <div className={`${compact ? "max-w-[88%]" : "max-w-[86%] sm:max-w-[75%]"} min-w-0 rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${mine ? "rounded-br-sm bg-[var(--betanor-navy)] text-white" : message.is_internal ? "rounded-bl-sm bg-amber-50 text-[var(--betanor-text)]" : "rounded-bl-sm bg-slate-100 text-[var(--betanor-text)]"}`}>
       <div className={`mb-1 text-[10px] font-semibold uppercase tracking-wide ${mine ? "text-blue-100" : "text-[var(--betanor-muted)]"}`}>{label}{message.is_internal ? " · internal" : ""}</div>
-      <p className={`whitespace-pre-wrap break-words ${message.deleted_at ? "italic opacity-65" : ""}`}>{message.deleted_at ? "Message deleted" : message.body}</p>
+      <p className={`whitespace-pre-wrap break-words ${message.deleted_at ? "italic opacity-65" : ""}`}>{message.deleted_at ? "Message deleted" : <LinkifiedText text={message.body} />}</p>
       {!message.deleted_at && message.task_id ? <Link className={`mt-2 block text-xs font-semibold underline ${mine ? "text-blue-100" : "text-[var(--betanor-blue)]"}`} href={`/workspace/tasks/${message.task_id}`}>Open linked task</Link> : null}
       {!message.deleted_at && message.project_id ? <Link className={`mt-2 block text-xs font-semibold underline ${mine ? "text-blue-100" : "text-[var(--betanor-blue)]"}`} href={`/workspace/projects/${message.project_id}`}>Open linked project</Link> : null}
       {!message.deleted_at && message.attachment_name ? <a className={`mt-2 block text-xs font-semibold underline ${mine ? "text-blue-100" : "text-[var(--betanor-blue)]"}`} href={`/api/chat/attachments/${message.id}`} target="_blank" rel="noreferrer">📎 {message.attachment_name}</a> : null}

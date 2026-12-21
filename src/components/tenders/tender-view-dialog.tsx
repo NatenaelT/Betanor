@@ -7,6 +7,7 @@ import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { LinkifiedText } from "@/components/ui/linkified-text";
 
 type Attachment = {
   id: string;
@@ -42,7 +43,7 @@ function Section({ title, rows }: { title: string; rows: Array<[string, string]>
     <dl className="mt-4 grid gap-3 sm:grid-cols-2">
       {rows.map(([label, content]) => <div key={label} className="min-w-0">
         <dt className="text-xs font-semibold text-[var(--betanor-muted)]">{label}</dt>
-        <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--betanor-text)]">{content || "—"}</dd>
+        <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--betanor-text)]"><LinkifiedText text={content || "—"} /></dd>
       </div>)}
     </dl>
   </section>;
