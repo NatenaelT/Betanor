@@ -40,8 +40,27 @@ export async function saveRfq(data: FormData) {
   const requesterName = value(data, "requesterName");
   const requesterEmail = value(data, "requesterEmail");
   const organization = value(data, "organization");
+  const currencyCode = value(data, "currencyCode").toUpperCase() || "ETB";
   const reference = value(data, "reference");
-  if (!requesterName || requesterName.length > 180 || organization.length > 180 || !validEmail(requesterEmail) || !(await validateLinks(supabase, access.workspaceId, customerId, contactId))) redirect(`${path}?error=validation`);
+  if (!requesterName || requesterName.length > 180 || organization.length > 180 || !validEmail(requesterEmail) || !/^[A-Z]{3}$/.test(currencyCode) || !(await validateLinks(supabase, access.workspaceId, customerId, contactId))) redirect(`${path}?error=validation`);
+  let submittedItems: Array<{ description: string; quantity: number; unit: string | null; unit_price: number; specifications: Record<string, string> }>;
+  try {
+    const parsed: unknown = JSON.parse(value(data, "items") || "[]");
+    if (!Array.isArray(parsed) || parsed.length > 100) throw new Error("invalid-items");
+    submittedItems = parsed.filter((item) => item && typeof item === "object").map((item) => {
+      const candidate = item as Record<string, unknown>;
+      const description = String(candidate.description ?? "").trim();
+      const quantity = Number(candidate.quantity || 1);
+      const unitPrice = Number(candidate.unit_price || 0);
+      const unit = String(candidate.unit ?? "").trim();
+      const specifications = String(candidate.specifications ?? "").trim();
+      if (!description && !unit && !specifications && quantity === 1 && unitPrice === 0) return null;
+      if (description.length < 2 || description.length > 500 || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000 || !Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 999999999999.99 || unit.length > 40 || specifications.length > 2000) throw new Error("invalid-items");
+      return { description, quantity, unit: unit || null, unit_price: unitPrice, specifications: specifications ? { notes: specifications } : {} as Record<string, string> };
+    }).filter((item): item is NonNullable<typeof item> => item !== null);
+  } catch {
+    redirect(`${path}?error=validation`);
+  }
   const fields = {
     customer_id: customerId || null,
     contact_id: contactId || null,
@@ -52,7 +71,9 @@ export async function saveRfq(data: FormData) {
     request_type: value(data, "requestType").slice(0, 100) || null,
     requirements: value(data, "requirements").slice(0, 12000) || null,
     timeline: value(data, "timeline").slice(0, 500) || null,
+    currency_code: currencyCode,
   };
+  let rfqId = id;
   if (id) {
     const { data: updated, error } = await supabase.from("rfq_requests").update(fields).eq("id", id).eq("workspace_id", access.workspaceId).is("archived_at", null).select("id").maybeSingle();
     if (error || !updated) redirect(`${path}?error=save`);
@@ -61,7 +82,10 @@ export async function saveRfq(data: FormData) {
     const requestReference = reference || `BTNR-RFQ-${year}-${crypto.randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
     const { data: created, error } = await supabase.from("rfq_requests").insert({ ...fields, workspace_id: access.workspaceId, reference: requestReference, status: "draft" }).select("id").maybeSingle();
     if (error || !created) redirect(`${path}?error=save`);
+    rfqId = created.id;
   }
+  const { error: itemError } = await supabase.rpc("replace_rfq_items", { p_rfq_id: rfqId, p_items: submittedItems });
+  if (itemError) redirect(`${path}?error=items`);
   finish();
 }
 

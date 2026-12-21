@@ -30,6 +30,8 @@ The route map below records the target App Router surface. Public and core works
 | Customer portal | `/portal`, `/portal/rfqs`, `/portal/quotations/[id]`, `/portal/contracts/[id]`, `/portal/projects/[id]` | mapped customer contact |
 | Workspace | `/workspace` (role-filtered module landing), `/workspace/overview` (personalized dashboard), `/workspace/inbox`, `/workspace/search`, `/workspace/calendar` | staff; module and dashboard data filtered by permissions |
 | CRM & sales | `/workspace/customers`, `/workspace/leads`, `/workspace/rfqs`, `/workspace/quotations`, `/workspace/contracts`, `/workspace/chats` | sales/scoped staff |
+
+RFQ document exports use `/api/rfqs/[id]/export/pdf`, `/api/rfqs/[id]/export/docx`, and `/api/rfqs/[id]/export/xlsx`. Each endpoint requires an active staff session and `rfq.read` or `rfq.write` for the RFQ's workspace.
 | Staff collaboration | `/workspace/chats?view=internal` | active staff with `chat.internal.read` or `chat.manage`; direct threads are participant-only; staff roster/presence is workspace-scoped |
 | Customer support inbox | `/workspace/chats?view=support` | `chat.manage`; customer conversations are separate from internal staff chat |
 | Delivery | `/workspace/projects`, `/workspace/projects/[id]`, `/workspace/tasks`, `/workspace/tasks/[id]`, `/workspace/my-work` | delivery/scoped staff (implemented) |

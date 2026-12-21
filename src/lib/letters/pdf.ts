@@ -289,6 +289,7 @@ function pngFromDataUrl(value: string | null) {
 }
 
 type PdfLine = { text: string; size?: number; bold?: boolean; color?: string; gap?: number; align?: "left" | "right"; signatureBlock?: boolean; closing?: boolean; paragraph?: string[] };
+export type RfqPdfItem = { description: string; quantity: number | string; unit: string | null; unit_price: number | string; specifications?: Record<string, unknown> | null };
 
 type PdfUnicodeFont = { objectNumber: number; cidForCharacter: Map<string, number> };
 
@@ -405,7 +406,7 @@ function signedDate(value: string) {
   try { return new Intl.DateTimeFormat("en-ET", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Addis_Ababa" }).format(new Date(value)); } catch { return value; }
 }
 
-function letterLines(letter: LetterRecord): PdfLine[] {
+function letterLines(letter: LetterRecord, options: { items?: RfqPdfItem[]; currencyCode?: string } = {}): PdfLine[] {
   const lines: PdfLine[] = [];
   lines.push({ text: `Date: ${displayDate(letter.letter_date)}`, size: 10, align: "right" });
   lines.push({ text: "", gap: 10 });
@@ -428,10 +429,25 @@ function letterLines(letter: LetterRecord): PdfLine[] {
   if (letter.signatory_title) lines.push({ text: letter.signatory_title, size: 9 });
   if (letter.signed_at) lines.push({ text: `Electronically signed ${signedDate(letter.signed_at)}`, size: 8, color: "0.33 0.39 0.48" });
   if (letter.cc) { lines.push({ text: "", gap: 14 }); lines.push({ text: `CC: ${letter.cc}`, size: 8, color: "0.33 0.39 0.48" }); }
+  if (options.items?.length) {
+    const currencyCode = options.currencyCode ?? "ETB";
+    lines.push({ text: "", gap: 18 }, { text: "Requested items", size: 12, bold: true, color: "0.047 0.149 0.31" });
+    let total = 0;
+    options.items.forEach((item, index) => {
+      const quantity = Number(item.quantity) || 0;
+      const unitPrice = Number(item.unit_price) || 0;
+      const lineTotal = Math.round(quantity * unitPrice * 100) / 100;
+      total += lineTotal;
+      const notes = String(item.specifications?.notes ?? "").trim();
+      lines.push({ text: "", gap: 8 }, { text: `${index + 1}. ${item.description}${notes ? ` — ${notes}` : ""}`, size: 9, bold: true });
+      lines.push({ text: `Quantity: ${quantity.toLocaleString("en-ET", { maximumFractionDigits: 2 })}${item.unit ? ` ${item.unit}` : ""} | Unit price: ${currencyCode} ${unitPrice.toLocaleString("en-ET", { minimumFractionDigits: 2 })} | Line total: ${currencyCode} ${lineTotal.toLocaleString("en-ET", { minimumFractionDigits: 2 })}`, size: 8, color: "0.33 0.39 0.48" });
+    });
+    lines.push({ text: "", gap: 8 }, { text: `Total estimated value: ${currencyCode} ${total.toLocaleString("en-ET", { minimumFractionDigits: 2 })}`, size: 9, bold: true, color: "0.047 0.149 0.31" });
+  }
   return lines;
 }
 
-export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace) {
+export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace, options: { items?: RfqPdfItem[]; currencyCode?: string } = {}) {
   void workspace;
   const header = letterheadAsset("header.png"); const footer = letterheadAsset("footer.png"); const signature = pngRgb(pngFromDataUrl(letter.signature_image_data_url) ?? new Uint8Array()); const stamp = pngRgb(pngFromDataUrl(letter.stamp_image_data_url) ?? new Uint8Array());
   const objects: string[] = []; const pageStreams: string[] = [];
@@ -449,7 +465,7 @@ export function generateLetterPdf(letter: LetterRecord, workspace: PdfWorkspace)
   const marksHeight = stamp ? stampSize : signatureHeight;
   const textGap = 20;
   const signatoryDetailsHeight = 17 + (letter.signatory_title ? 16 : 0) + (letter.signed_at ? 15 : 0);
-  const lines = letterLines(letter);
+  const lines = letterLines(letter, options);
   const ethiopicFont = loadEthiopicFont();
   const addObject = (content: string) => { objects.push(content); return objects.length; };
   const font1 = addObject("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");

@@ -97,6 +97,10 @@ Implemented in Supabase on 15 September 2026 through the tracked migrations in `
 
 The physical model uses `workspaces` as the tenant/company boundary, UUID primary keys, `timestamptz` audit timestamps, ISO-4217 currency codes, and `numeric(14,2)` money values. Every table in the exposed `public` schema has RLS enabled. Finance now exposes only permission-scoped reads and writes for categories, vendors, budgets, expenses, invoices, invoice lines, payments, and expense approvals; unrelated callers remain blocked. Invoices retain configurable VAT rate, tax amount, tax-inclusive flag, supplier/customer TIN and VAT registration values, place of supply, payment terms, and Ethiopian governing-law evidence. Approved records are management-finance data and do not replace statutory fiscal invoicing.
 
+## RFQ item schedule and exports (2026-12-21)
+
+Migration `202612210001_rfq_item_pricing_and_atomic_edit.sql` extends the existing `rfq_requests` and `rfq_items` records with an ISO currency code, editable unit prices, and item display order. It does not introduce duplicate RFQ or customer entities. Staff update the numbered item schedule through the `replace_rfq_items` security-definer function, which checks `rfq.write` against the owning workspace, limits an RFQ to 100 items, and replaces the schedule transactionally. Normal authenticated clients cannot directly delete or move line items. RFQ readers with `rfq.read` or `rfq.write` may download an access-checked PDF, Word document, or Excel workbook. PDF and Word use the existing Betanor letterhead generator; both contain the request letter followed by a separate numbered item schedule. Excel contains separate `RFQ Letter` and `Item Schedule` worksheets. Unit prices default to zero for historical and existing public submissions.
+
 ## Conceptual ERD
 
 ### IT Support / Managed Support (production migration applied 2026-09-23)
