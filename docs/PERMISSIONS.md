@@ -60,7 +60,8 @@ Tender permissions are seeded by `202609220003_tender_management.sql`,
 The atomic submission, snapshot integrity, and activity migrations are
 `20261219124000_atomic_tender_submission.sql`,
 `20261219124500_tender_submission_integrity.sql`, and
-`20261219125000_tender_submission_activity.sql`.
+`20261219125000_tender_submission_activity.sql`, and
+`20261222080837_tender_requirement_review.sql`.
 They are workspace-scoped through `private.has_permission`;
 `tender.read` is assignment/owner scoped while `tender.view_all` is reserved for
 management/admin roles. Guarantee writes require `tender.manage_guarantees` and
@@ -73,6 +74,11 @@ recorded. `tender.offer_review` controls approval/return status; technical and
 financial authoring requires `tender.edit`, while financial reads additionally
 require `tender.view_financial_offer`. Offer RLS repeats these checks so hiding
 the tab does not expose confidential prices through direct API/database calls.
+Checklist-file review uses the same `tender.offer_review` permission. Editors
+can request review, reviewers can approve or request changes, and changing the
+requirement or its attachment resets approval. RLS and triggers lock checklist
+updates/deletes after final submission, closure, or archive; a database trigger
+also rejects any final snapshot that includes an unapproved attachment.
 
 ## Authorization model
 

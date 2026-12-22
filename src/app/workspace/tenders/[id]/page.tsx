@@ -49,6 +49,7 @@ export default async function TenderDetailPage({ params, searchParams }: { param
       linkedEmails={(linkedEmails ?? []) as never[]}
       finalSubmission={finalSubmission as never}
       canEdit={canEdit}
+      companyName={access.workspace?.legal_name || access.workspace?.name || "Betanor"}
       canDelete={access.permissions.has("tender.delete")}
       canGuarantee={access.permissions.has("tender.manage_guarantees")}
       canSubmit={access.permissions.has("tender.submit")}

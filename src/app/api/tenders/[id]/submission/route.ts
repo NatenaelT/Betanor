@@ -34,7 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (missing.length) return NextResponse.json({ error: `Complete: ${missing.map((item) => item.title).join(", ")}` }, { status: 422 });
   const selectedItems = (requirements ?? []).filter((item) => requestedDocumentIds.includes(item.id));
   if (selectedItems.length !== requestedDocumentIds.length) return NextResponse.json({ error: "One or more selected files do not belong to this tender." }, { status: 422 });
-  if (selectedItems.some((item) => !item.attachment_path)) return NextResponse.json({ error: "A selected submission file is no longer available." }, { status: 422 });
+  if (selectedItems.some((item) => !item.attachment_path || item.review_status !== "APPROVED")) return NextResponse.json({ error: "Only attached checklist files approved by an authorized reviewer can be included." }, { status: 422 });
   if ((offers ?? []).some((offer) => offer.status !== "APPROVED")) return NextResponse.json({ error: "Every saved technical or financial offer must be approved before final submission." }, { status: 422 });
 
   let emailMessageId: string | null = null;

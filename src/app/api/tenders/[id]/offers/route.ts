@@ -18,7 +18,9 @@ function validContent(type: OfferType, value: unknown): Record<string, unknown> 
   if (type === "TECHNICAL") {
     const body = clean(content.body, 100_000);
     const sections = Array.isArray(content.sections) ? content.sections.slice(0, 80).map((item) => clean(item, 400)) : [];
-    return { body, sections };
+    const templateKey = clean(content.template_key || "blank", 50);
+    if (!["blank", "standard", "implementation", "managed_support"].includes(templateKey)) return null;
+    return { body, sections, template_key: templateKey };
   }
   const rawItems = Array.isArray(content.items) ? content.items.slice(0, 200) : [];
   const items: CostItem[] = [];

@@ -94,6 +94,7 @@ Implemented in Supabase on 15 September 2026 through the tracked migrations in `
 - `202609220005_tender_immutability.sql` adds database triggers preventing updates/deletes to a submitted tender, its checklist, guarantees, task links, or final submission snapshot.
 - `202609220006_tender_expiry_reminders.sql` is applied in production; it adds idempotent reminder events and a security-definer function for 14/7/3/1-day guarantee notifications, and schedules Supabase `pg_cron` at 06:00 UTC.
 - `20261219120000_tender_offer_workspaces.sql` adds versioned technical/financial offers, confidential financial RLS, review permissions, checklist assignee/deadline fields, and sent-email linkage on final submission records.
+- `20261222080837_tender_requirement_review.sql` adds checklist-file review state and reviewer notes, separate edit/review RLS, guards against editing or deleting checklist rows after submission/close/archive, and validates approved selected files before submission snapshots are inserted.
 - `20261207121216_support_management_context_reads.sql` adds read-only, workspace-scoped customer/project context policies for staff who already hold support-management or support-wide permissions. Support record writes remain governed by the existing support-specific RLS policies.
 
 The physical model uses `workspaces` as the tenant/company boundary, UUID primary keys, `timestamptz` audit timestamps, ISO-4217 currency codes, and `numeric(14,2)` money values. Every table in the exposed `public` schema has RLS enabled. Finance now exposes only permission-scoped reads and writes for categories, vendors, budgets, expenses, invoices, invoice lines, payments, and expense approvals; unrelated callers remain blocked. Invoices retain configurable VAT rate, tax amount, tax-inclusive flag, supplier/customer TIN and VAT registration values, place of supply, payment terms, and Ethiopian governing-law evidence. Approved records are management-finance data and do not replace statutory fiscal invoicing.
@@ -246,6 +247,15 @@ serializes concurrent offer/checklist edits with finalization. Postgres computes
 the SHA-256 value from the stored JSONB snapshot rather than trusting a
 caller-supplied hash. A database trigger writes the submission timeline event
 inside the same transaction.
+
+Migration `20261222080837_tender_requirement_review.sql` extends the existing
+`tender_requirements` rows with a review workflow. Editors can submit attached
+checklist files; `tender.offer_review` reviewers approve or return them with a
+note. Editing a requirement or replacing its attachment clears prior approval.
+RLS and database triggers prevent review-field spoofing and block checklist
+updates/deletes after submission, close, or archive. A trigger on
+`tender_submissions` independently verifies that every selected file belongs to
+the tender, remains attached, and is approved before it preserves the snapshot.
 
 The `tender_delete` policy permits permanent deletion only while `status =
 'DRAFT'`, the tender is active and undecided, and the actor has `tender.delete`

@@ -14,8 +14,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!tender) return NextResponse.json({ error: "Tender not found." }, { status: 404 });
   const ids = new URL(request.url).searchParams.getAll("documentId").slice(0, 200);
   const { data: requirements, error } = ids.length
-    ? await supabase.from("tender_requirements").select("id,title,category,is_mandatory,is_complete,attachment_path,attachment_file_name").eq("tender_id", id).in("id", ids)
-    : await supabase.from("tender_requirements").select("id,title,category,is_mandatory,is_complete,attachment_path,attachment_file_name").eq("tender_id", id).not("attachment_path", "is", null);
+    ? await supabase.from("tender_requirements").select("id,title,category,is_mandatory,is_complete,review_status,attachment_path,attachment_file_name").eq("tender_id", id).in("id", ids).eq("review_status", "APPROVED").not("attachment_path", "is", null)
+    : { data: [], error: null };
+  if (ids.length && (requirements ?? []).length !== ids.length) return NextResponse.json({ error: "Only approved, attached tender documents can be packaged." }, { status: 422 });
   if (error) return NextResponse.json({ error: "Tender package files could not be checked." }, { status: 400 });
   const entries: Record<string, Uint8Array> = {};
   const lines = ["BETANOR TENDER SUBMISSION PACKAGE", `Reference: ${tender.reference_number}`, `Tender: ${tender.title}`, `Organization: ${tender.procuring_organization || "Not recorded"}`, `Deadline: ${tender.submission_deadline || "Not recorded"}`, `Original source: ${tender.source_url || "Not recorded"}`, "", "Selected files:"];

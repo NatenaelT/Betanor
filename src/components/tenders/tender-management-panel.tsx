@@ -207,7 +207,7 @@ export function TenderManagementPanel({
 
   async function decideTender(tender: Tender, decision: "GO" | "NO_GO") {
     if (decision === "GO") {
-      const approved = await confirm({ title: "Approve tender as GO?", description: "This tender will move into Tender Management. Existing details and attachments will be preserved, and the current checklist will be reused. A checklist will be generated from the recorded requirements if none exists.", confirmLabel: "Approve GO" });
+      const approved = await confirm({ title: "Approve tender as GO?", description: "This tender will move into Tender Management with its registered information and attachments. Preparation starts with a blank checklist; authorized staff can add requirements based on the tender documents.", confirmLabel: "Approve GO" });
       if (!approved) return;
       await submitAction(tender, "decision", { decision });
       return;

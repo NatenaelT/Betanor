@@ -16,11 +16,11 @@ const categories = new Set([
   "Other",
 ]);
 
-async function getContext(tenderId: string) {
+async function getContext(tenderId: string, permission = "tender.edit") {
   const supabase = await createClient();
   const access = await resolveWorkspace(supabase);
-  if (!access.workspaceId || !access.userId || !access.permissions.has("tender.edit")) {
-    return { error: NextResponse.json({ error: "Tender edit permission is required." }, { status: 403 }) };
+  if (!access.workspaceId || !access.userId || !access.permissions.has(permission)) {
+    return { error: NextResponse.json({ error: permission === "tender.offer_review" ? "Tender checklist review permission is required." : "Tender edit permission is required." }, { status: 403 }) };
   }
   const { data: tender, error } = await supabase
     .from("tenders")
@@ -67,13 +67,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const context = await getContext(id);
-  if (context.error) return context.error;
   const body = await request.json().catch(() => ({}));
+  const reviewAction = body.reviewAction === "request" || body.reviewAction === "approve" || body.reviewAction === "changes" ? body.reviewAction : null;
+  const context = await getContext(id, reviewAction === "approve" || reviewAction === "changes" ? "tender.offer_review" : "tender.edit");
+  if (context.error) return context.error;
   const requirementId = typeof body.id === "string" ? body.id : "";
   if (!requirementId) return NextResponse.json({ error: "Checklist item is required." }, { status: 422 });
 
   const update: Record<string, unknown> = {};
+  if (reviewAction) {
+    if (reviewAction === "request") update.review_status = "PENDING";
+    else {
+      update.review_status = reviewAction === "approve" ? "APPROVED" : "CHANGES_REQUESTED";
+      update.reviewed_by = context.access!.userId;
+      const note = typeof body.reviewNote === "string" ? body.reviewNote.trim().slice(0, 2000) : "";
+      if (reviewAction === "changes" && note.length < 3) return NextResponse.json({ error: "Add a clear note describing the required changes." }, { status: 422 });
+      update.review_note = note || null;
+    }
+  }
   if (typeof body.isComplete === "boolean") {
     update.is_complete = body.isComplete;
     update.completed_by = body.isComplete ? context.access!.userId : null;
@@ -115,6 +126,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: error.code === "55000" ? 409 : 400 });
   if (!data) return NextResponse.json({ error: "Checklist item not found." }, { status: 404 });
+  if (reviewAction) {
+    const actionLabel = reviewAction === "request" ? "submitted for review" : reviewAction === "approve" ? "approved" : "returned with requested changes";
+    await context.supabase!.from("tender_activities").insert({
+      tender_id: id,
+      activity_type: `REQUIREMENT_${reviewAction === "request" ? "REVIEW_REQUESTED" : reviewAction === "approve" ? "APPROVED" : "CHANGES_REQUESTED"}`,
+      body: `Checklist item “${data.title}” ${actionLabel}.${data.review_note ? ` ${data.review_note}` : ""}`,
+      actor_id: context.access!.userId,
+      metadata: { requirement_id: data.id, review_status: data.review_status },
+    });
+  }
   return NextResponse.json({ requirement: data });
 }
 
