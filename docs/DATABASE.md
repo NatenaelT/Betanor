@@ -93,6 +93,7 @@ Implemented in Supabase on 15 September 2026 through the tracked migrations in `
 - `202609220004_profile_avatars.sql` adds the private `betanor-profile-avatars` Storage bucket and owner-scoped policies, reusing `profiles.avatar_path`.
 - `202609220005_tender_immutability.sql` adds database triggers preventing updates/deletes to a submitted tender, its checklist, guarantees, task links, or final submission snapshot.
 - `202609220006_tender_expiry_reminders.sql` is applied in production; it adds idempotent reminder events and a security-definer function for 14/7/3/1-day guarantee notifications, and schedules Supabase `pg_cron` at 06:00 UTC.
+- `20261219120000_tender_offer_workspaces.sql` adds versioned technical/financial offers, confidential financial RLS, review permissions, checklist assignee/deadline fields, and sent-email linkage on final submission records.
 - `20261207121216_support_management_context_reads.sql` adds read-only, workspace-scoped customer/project context policies for staff who already hold support-management or support-wide permissions. Support record writes remain governed by the existing support-specific RLS policies.
 
 The physical model uses `workspaces` as the tenant/company boundary, UUID primary keys, `timestamptz` audit timestamps, ISO-4217 currency codes, and `numeric(14,2)` money values. Every table in the exposed `public` schema has RLS enabled. Finance now exposes only permission-scoped reads and writes for categories, vendors, budgets, expenses, invoices, invoice lines, payments, and expense approvals; unrelated callers remain blocked. Invoices retain configurable VAT rate, tax amount, tax-inclusive flag, supplier/customer TIN and VAT registration values, place of supply, payment terms, and Ethiopian governing-law evidence. Approved records are management-finance data and do not replace statutory fiscal invoicing.
@@ -213,14 +214,38 @@ An employee is not an Auth user. `auth.users` owns credentials; `profiles` owns 
 
 `tenders` is the bounded tender register. Each tender owns a mandatory/optional
 submission checklist, one or more security records (`tender_guarantees`), links
-to existing `tasks` through `tender_task_links`, and an activity timeline. A
-submission letter is an existing `letters` row linked by `letters.tender_id`;
+to existing `tasks` through `tender_task_links`, and an activity timeline. GO
+decisions unlock the active preparation workspace without cloning the tender.
+New GO decisions do not copy crawled requirements into the checklist; the
+existing `add_tender_requirements_on_go` trigger target is now a no-op, while
+all existing user-created checklist rows remain intact. Requirement assignment,
+due-date, and review state extend the existing checklist rows.
+Technical and financial offers live in `tender_offers`, keyed by tender and
+offer type; `tender_offer_versions` keeps append-only content snapshots. Financial
+offer rows are additionally gated by `tender.view_financial_offer`, independently
+of basic tender read access. Offer state transitions are limited to draft →
+review → approved/changes requested and are checked in the database. A submitted
+tender cannot have its offer content or history changed. A submission letter is
+an existing `letters` row linked by `letters.tender_id`;
 the tender does not duplicate the correspondence model. `tender_submissions`
 stores one immutable final snapshot and SHA-256 content hash per tender. The
 database unique constraint prevents two references within one workspace and
 the unique tender submission constraint prevents a second final submission.
 Guarantee expiry, responsible-user, tender deadline, and status indexes support
-the role dashboards without loading the full register.
+the role dashboards without loading the full register. Tender submission records
+may link to the sent mailbox message through `tender_submissions.email_message_id`;
+the final JSON snapshot also retains selected file IDs and method/location data.
+Migrations `20261219124000_atomic_tender_submission.sql`,
+`20261219124500_tender_submission_integrity.sql`, and
+`20261219125000_tender_submission_activity.sql` finalize the tender and store
+its immutable snapshot in one transaction. The database checks
+GO/active state, submit permission, mandatory checklist completion, available
+selected files, approved offer status, and that the offer snapshot matches the
+locked canonical offer rows. This prevents a partial submission record and
+serializes concurrent offer/checklist edits with finalization. Postgres computes
+the SHA-256 value from the stored JSONB snapshot rather than trusting a
+caller-supplied hash. A database trigger writes the submission timeline event
+inside the same transaction.
 
 The `tender_delete` policy permits permanent deletion only while `status =
 'DRAFT'`, the tender is active and undecided, and the actor has `tender.delete`

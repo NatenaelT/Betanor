@@ -10,7 +10,7 @@ import { resolveWorkspace } from "@/lib/workspace-context";
 export const dynamic = "force-dynamic";
 
 const pageSizes = new Set([10, 25, 50, 100]);
-const tenderViews = new Set(["all", "drafts", "management", "submitted", "archived"]);
+const tenderViews = new Set(["drafts", "active", "submitted", "awarded", "unsuccessful", "archived"]);
 const sortColumns: Record<string, string> = {
   deadline: "submission_deadline",
   title: "title",
@@ -36,20 +36,22 @@ export default async function TendersPage({ searchParams }: {
   const requestedCategory = single(params.category);
   const category = (tenderCategories as readonly string[]).includes(requestedCategory) ? requestedCategory : "all";
   const source = ["MANUAL", "CRAWLED"].includes(single(params.source).toUpperCase()) ? single(params.source).toUpperCase() : "all";
-  const view = tenderViews.has(single(params.view)) ? single(params.view) : "all";
-  const sort = Object.hasOwn(sortColumns, single(params.sort)) ? single(params.sort) : "deadline";
+  const view = tenderViews.has(single(params.view)) ? single(params.view) : "drafts";
+  const sort = Object.hasOwn(sortColumns, single(params.sort)) ? single(params.sort) : "created";
   const direction = single(params.direction) === "asc" ? "asc" : "desc";
   const access = await resolveWorkspace(supabase);
   if (!access.workspaceId || (!access.permissions.has("tender.read") && !access.permissions.has("tender.view_all"))) redirect("/workspace");
 
   let registerQuery = supabase.from("tenders")
-    .select("id,reference_number,title,procuring_organization,status,decision_status,decision_reason,decision_by,decision_at,archived_at,archived_by,archive_reason,archived_previous_status,submission_deadline,estimated_value,currency_code,source_type,source_name,category,ai_compatibility_score", { count: "exact" })
+    .select("id,reference_number,title,procuring_organization,status,decision_status,decision_reason,decision_by,decision_at,archived_at,archived_by,archive_reason,archived_previous_status,submission_deadline,estimated_value,currency_code,source_type,source_name,category,ai_compatibility_score,created_at,updated_at", { count: "exact" })
     .eq("workspace_id", access.workspaceId)
     .order(sortColumns[sort], { ascending: direction === "asc", nullsFirst: false })
     .order("id", { ascending: true });
   if (view === "drafts") registerQuery = registerQuery.in("status", ["DRAFT", "GO_NO_GO"]).is("archived_at", null);
-  else if (view === "management") registerQuery = registerQuery.not("status", "in", '("DRAFT","GO_NO_GO","SUBMITTED","UNDER_EVALUATION","AWARDED","LOST","CANCELLED")').is("archived_at", null);
-  else if (view === "submitted") registerQuery = registerQuery.in("status", ["SUBMITTED", "UNDER_EVALUATION", "AWARDED", "LOST"]).is("archived_at", null);
+  else if (view === "active") registerQuery = registerQuery.in("status", ["IN_PROGRESS", "READY_FOR_SUBMISSION"]).is("archived_at", null);
+  else if (view === "submitted") registerQuery = registerQuery.in("status", ["SUBMITTED", "UNDER_EVALUATION"]).is("archived_at", null);
+  else if (view === "awarded") registerQuery = registerQuery.eq("status", "AWARDED").is("archived_at", null);
+  else if (view === "unsuccessful") registerQuery = registerQuery.in("status", ["LOST", "CANCELLED"]).is("archived_at", null);
   else if (view === "archived") registerQuery = registerQuery.not("archived_at", "is", null);
   else registerQuery = registerQuery.is("archived_at", null);
   if (search) registerQuery = registerQuery.or(`reference_number.ilike.%${search}%,title.ilike.%${search}%,procuring_organization.ilike.%${search}%`);
@@ -68,6 +70,21 @@ export default async function TendersPage({ searchParams }: {
   ]);
 
   const totalCount = register.count ?? 0;
+  const pageTenderIds = (register.data ?? []).map((tender) => tender.id);
+  const { data: pageRequirements } = pageTenderIds.length
+    ? await supabase.from("tender_requirements").select("tender_id,is_complete").in("tender_id", pageTenderIds)
+    : { data: [] as Array<{ tender_id: string; is_complete: boolean }> };
+  const requirementTotals = new Map<string, { count: number; complete: number }>();
+  for (const requirement of pageRequirements ?? []) {
+    const current = requirementTotals.get(requirement.tender_id) ?? { count: 0, complete: 0 };
+    current.count += 1;
+    if (requirement.is_complete) current.complete += 1;
+    requirementTotals.set(requirement.tender_id, current);
+  }
+  const tenders = (register.data ?? []).map((tender) => {
+    const progress = requirementTotals.get(tender.id);
+    return { ...tender, preparation_progress: progress?.count ? Math.round(progress.complete / progress.count * 100) : 0 };
+  });
   const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
   if (requestedPage > pageCount) {
     const redirectQuery = new URLSearchParams();
@@ -89,7 +106,7 @@ export default async function TendersPage({ searchParams }: {
       <div className="flex flex-wrap items-center gap-3"><Link href="/workspace/tenders/company" className="text-sm font-semibold text-blue-700">Company intelligence</Link><Badge tone="info">Role-aware tender desk</Badge></div>
     </div>
     <TenderManagementPanel
-      tenders={(register.data ?? []) as never[]}
+      tenders={tenders as never[]}
       departments={departmentsResult.data ?? []}
       canCreate={access.permissions.has("tender.create")}
       canEdit={access.permissions.has("tender.edit")}

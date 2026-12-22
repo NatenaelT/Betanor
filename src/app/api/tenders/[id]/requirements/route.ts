@@ -24,12 +24,12 @@ async function getContext(tenderId: string) {
   }
   const { data: tender, error } = await supabase
     .from("tenders")
-    .select("id,status,workspace_id")
+    .select("id,status,workspace_id,archived_at")
     .eq("id", tenderId)
     .eq("workspace_id", access.workspaceId)
     .maybeSingle();
   if (error || !tender) return { error: NextResponse.json({ error: "Tender not found." }, { status: 404 }) };
-  if (tender.status === "SUBMITTED") {
+  if (tender.status === "SUBMITTED" || tender.archived_at) {
     return { error: NextResponse.json({ error: "A submitted tender checklist is locked." }, { status: 409 }) };
   }
   return { supabase, access, tender };
@@ -43,7 +43,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const category = typeof body.category === "string" && categories.has(body.category) ? body.category : "Other";
   const description = typeof body.description === "string" ? body.description.trim().slice(0, 2000) : null;
+  const assigneeId = typeof body.assigneeId === "string" ? body.assigneeId : "";
+  const dueAt = typeof body.dueAt === "string" ? body.dueAt.trim() : "";
   if (!title || title.length > 240) return NextResponse.json({ error: "Enter a checklist title (maximum 240 characters)." }, { status: 422 });
+  if (dueAt && !Number.isFinite(Date.parse(dueAt))) return NextResponse.json({ error: "Choose a valid checklist deadline." }, { status: 422 });
+  if (assigneeId) {
+    const { data: assignee } = await context.supabase!.from("profiles").select("id").eq("id", assigneeId).eq("workspace_id", context.access!.workspaceId).eq("account_type", "staff").eq("is_active", true).maybeSingle();
+    if (!assignee) return NextResponse.json({ error: "Choose an active staff member in this workspace." }, { status: 422 });
+  }
 
   const { data, error } = await context.supabase!.from("tender_requirements").insert({
     tender_id: id,
@@ -51,6 +58,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     description: description || null,
     category,
     is_mandatory: body.isMandatory === true,
+    assignee_id: assigneeId || null,
+    due_at: dueAt ? new Date(dueAt).toISOString() : null,
   }).select("*").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.json({ requirement: data }, { status: 201 });
@@ -83,6 +92,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     update.description = typeof body.description === "string" ? body.description.trim().slice(0, 2000) || null : null;
   }
   if (typeof body.isMandatory === "boolean") update.is_mandatory = body.isMandatory;
+  if (typeof body.assigneeId === "string") {
+    const assigneeId = body.assigneeId.trim();
+    if (assigneeId) {
+      const { data: assignee } = await context.supabase!.from("profiles").select("id").eq("id", assigneeId).eq("workspace_id", context.access!.workspaceId).eq("account_type", "staff").eq("is_active", true).maybeSingle();
+      if (!assignee) return NextResponse.json({ error: "Choose an active staff member in this workspace." }, { status: 422 });
+    }
+    update.assignee_id = assigneeId || null;
+  }
+  if (typeof body.dueAt === "string") {
+    const dueAt = body.dueAt.trim();
+    if (dueAt && !Number.isFinite(Date.parse(dueAt))) return NextResponse.json({ error: "Choose a valid checklist deadline." }, { status: 422 });
+    update.due_at = dueAt ? new Date(dueAt).toISOString() : null;
+  }
   if (!Object.keys(update).length) return NextResponse.json({ error: "No checklist changes were provided." }, { status: 422 });
 
   const { data, error } = await context.supabase!.from("tender_requirements")

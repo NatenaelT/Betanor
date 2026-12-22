@@ -51,11 +51,17 @@ recipient selector.
 `SUPER_ADMIN`, `MANAGEMENT`, `ADMIN`, `HR_MANAGER`, `HR_STAFF`, `FINANCE_MANAGER`, `FINANCE_STAFF`, `SALES_MANAGER`, `SALES_STAFF`, `PROJECT_MANAGER`, `TEAM_LEAD`, `TECHNICAL_STAFF`, `SUPPORT_STAFF`, `CONTENT_EDITOR`, `EMPLOYEE`, and `VIEWER` are the master-specified initial role bundles. They remain extensible and map to granular permissions such as `cms.publish`, `quotation.approve`, `task.assign`, `kpi.review`, `payroll.manage`, and `audit.read`.
 
 Tender permissions are seeded by `202609220003_tender_management.sql`,
-`202609280001_tender_delete_permission.sql`, and
-`20261216131305_tender_registered_decisions_deadlines.sql`: `tender.read`,
+`202609280001_tender_delete_permission.sql`,
+`20261216131305_tender_registered_decisions_deadlines.sql`, and
+`20261219120000_tender_offer_workspaces.sql`: `tender.read`,
 `tender.create`, `tender.edit`, `tender.delete`, `tender.manage_guarantees`,
 `tender.submit`, `tender.view_all`, `tender.decide`, `tender.archive`, and
-`tender.restore`. They are workspace-scoped through `private.has_permission`;
+`tender.restore`, `tender.offer_review`, and `tender.view_financial_offer`.
+The atomic submission, snapshot integrity, and activity migrations are
+`20261219124000_atomic_tender_submission.sql`,
+`20261219124500_tender_submission_integrity.sql`, and
+`20261219125000_tender_submission_activity.sql`.
+They are workspace-scoped through `private.has_permission`;
 `tender.read` is assignment/owner scoped while `tender.view_all` is reserved for
 management/admin roles. Guarantee writes require `tender.manage_guarantees` and
 final snapshots require `tender.submit`. Only `SUPER_ADMIN` and `ADMIN` receive
@@ -63,7 +69,10 @@ final snapshots require `tender.submit`. Only `SUPER_ADMIN` and `ADMIN` receive
 archive, and restore permissions. PostgreSQL requires authorized decision RPCs
 for GO/NO-GO and archive fields, keeps decision history append-only, and still
 blocks deletion or updates to a tender after its final submitted snapshot is
-recorded.
+recorded. `tender.offer_review` controls approval/return status; technical and
+financial authoring requires `tender.edit`, while financial reads additionally
+require `tender.view_financial_offer`. Offer RLS repeats these checks so hiding
+the tab does not expose confidential prices through direct API/database calls.
 
 ## Authorization model
 
