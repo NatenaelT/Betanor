@@ -63,6 +63,13 @@ function addressLine(message: Message) {
     : `To ${(message.to_addresses ?? []).join(", ") || "No recipient"}`;
 }
 
+function withSignature(body: string, signatureText: string) {
+  const signatureValue = signatureText.trim();
+  const bodyValue = body.trimEnd();
+  if (!signatureValue || bodyValue.endsWith(signatureValue)) return body;
+  return bodyValue ? `${bodyValue}\n\n${signatureValue}` : signatureValue;
+}
+
 export function EmbeddedMailbox({ canManageSettings, canReadMailbox, canSendEmail }: { canManageSettings: boolean; canReadMailbox: boolean; canSendEmail: boolean }) {
   const { lowDataMode } = usePwaInstall();
   const [account, setAccount] = useState<Account | null>(null);
@@ -179,6 +186,15 @@ export function EmbeddedMailbox({ canManageSettings, canReadMailbox, canSendEmai
     return () => window.clearInterval(timer);
   }, [account?.mailbox, lowDataMode, syncInbox]);
 
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [settingsOpen]);
+
   async function connectMailbox(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -221,20 +237,20 @@ export function EmbeddedMailbox({ canManageSettings, canReadMailbox, canSendEmai
       return;
     }
     if (!message || mode === "new") {
-      setDraftId(""); setParentMessageId(""); setTo(""); setCc(""); setBcc(""); setSubject(""); setBody(""); setFiles([]); setDraftAttachments([]);
+      setDraftId(""); setParentMessageId(""); setTo(""); setCc(""); setBcc(""); setSubject(""); setBody(withSignature("", signature)); setFiles([]); setDraftAttachments([]);
     } else if (mode === "edit") {
       setDraftId(message.id); setParentMessageId(message.parent_message_id || "");
       setDraftAttachments(message.attachments ?? []); setTo((message.to_addresses ?? []).join(", ")); setCc((message.cc_addresses ?? []).join(", "));
-      setBcc((message.bcc_addresses ?? []).join(", ")); setSubject(message.subject); setBody(message.body_text || ""); setFiles([]);
+      setBcc((message.bcc_addresses ?? []).join(", ")); setSubject(message.subject); setBody(withSignature(message.body_text || "", signature)); setFiles([]);
     } else if (mode === "reply" || mode === "replyAll") {
       const replyTo = message.status === "RECEIVED" ? message.sender_email : (message.to_addresses?.[0] || "");
       const allCc = mode === "replyAll" ? [...(message.to_addresses ?? []).filter((address) => address.toLowerCase() !== account?.mailbox?.email_address.toLowerCase()), ...(message.cc_addresses ?? [])] : [];
       setDraftId(""); setParentMessageId(message.id); setTo(replyTo); setCc([...new Set(allCc)].join(", ")); setBcc("");
-      setSubject(/^re:/i.test(message.subject) ? message.subject : `Re: ${message.subject}`); setBody(""); setFiles([]); setDraftAttachments([]);
+      setSubject(/^re:/i.test(message.subject) ? message.subject : `Re: ${message.subject}`); setBody(withSignature("", signature)); setFiles([]); setDraftAttachments([]);
     } else {
       const quoted = `\n\n---------- Forwarded message ----------\nFrom: ${message.sender_name} <${message.sender_email}>\nSubject: ${message.subject}\n\n${message.body_text || ""}`;
       setDraftId(""); setParentMessageId(message.id); setTo(""); setCc(""); setBcc("");
-      setSubject(/^fwd:/i.test(message.subject) ? message.subject : `Fwd: ${message.subject}`); setBody(quoted); setFiles([]); setDraftAttachments([]);
+      setSubject(/^fwd:/i.test(message.subject) ? message.subject : `Fwd: ${message.subject}`); setBody(withSignature(quoted, signature)); setFiles([]); setDraftAttachments([]);
     }
     setSelected(null);
     setCompose(true);
@@ -424,7 +440,7 @@ export function EmbeddedMailbox({ canManageSettings, canReadMailbox, canSendEmai
       <div className="flex flex-wrap gap-1.5 sm:gap-2">
         {canSendEmail ? <button onClick={() => startCompose()} className="min-h-9 rounded-lg bg-[var(--betanor-navy)] px-3 text-xs font-semibold text-white hover:bg-[var(--betanor-blue)] sm:min-h-9">＋ Compose</button> : null}
         <button onClick={() => void syncInbox()} disabled={busy || account.mailbox.status !== "CONNECTED"} className="min-h-9 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-xs font-semibold text-[var(--betanor-navy)] hover:bg-slate-50 disabled:opacity-50">{busy ? "Syncing…" : "↻ Sync"}</button>
-        <button onClick={() => setSettingsOpen((value) => !value)} aria-expanded={settingsOpen} className="min-h-9 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-xs font-semibold text-[var(--betanor-navy)] hover:bg-slate-50">{settingsOpen ? "Hide settings" : "Settings"}</button>
+        <button onClick={() => setSettingsOpen(true)} aria-label="Open mailbox settings" aria-haspopup="dialog" className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--betanor-border)] bg-white px-3 text-xs font-semibold text-[var(--betanor-navy)] hover:border-[var(--betanor-blue)] hover:bg-slate-50"><span aria-hidden="true">⚙</span><span>Settings</span></button>
       </div>
     </header>
 
@@ -432,28 +448,20 @@ export function EmbeddedMailbox({ canManageSettings, canReadMailbox, canSendEmai
     {feedback ? <MessageFeedback text={feedback} /> : null}
     {account.mailbox.last_sync_error ? <p className="mx-4 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:mx-6">{account.mailbox.last_sync_error}</p> : null}
 
-    {settingsOpen ? <div className="grid gap-3 border-b border-[var(--betanor-border)] bg-slate-50 p-3 sm:p-5 lg:grid-cols-2">
-      <details open className="rounded-xl border border-[var(--betanor-border)] bg-white p-4 sm:p-5">
-        <summary className="cursor-pointer list-none font-semibold text-[var(--betanor-navy)] [&::-webkit-details-marker]:hidden">Email signature <span className="ml-1 text-xs font-normal text-[var(--betanor-muted)]">· Manage your sign-off</span></summary>
-        <form onSubmit={(event) => void saveSignature(event)} className="mt-2">
-        <p className="text-xs leading-5 text-[var(--betanor-muted)]">A plain-text signature is automatically appended to outgoing messages. It is not added to replies already containing it.</p>
-        <textarea rows={5} maxLength={8000} value={signature} onChange={(event) => setSignature(event.target.value)} className="mt-3 w-full rounded-lg border border-[var(--betanor-field-border)] bg-[var(--betanor-field-background)] px-3 py-2 text-sm" placeholder="Name\nPosition · Betanor\nPhone · website" />
-        <button disabled={busy} className="mt-3 min-h-9 rounded-lg bg-[var(--betanor-navy)] px-3 text-xs font-semibold text-white disabled:opacity-50">Save signature</button>
-        </form>
-      </details>
-      {canManageSettings ? <details className="rounded-xl border border-[var(--betanor-border)] bg-white p-4 sm:p-5">
-        <summary className="cursor-pointer list-none font-semibold text-[var(--betanor-navy)] [&::-webkit-details-marker]:hidden">Organization mail-server settings <span className="ml-1 text-xs font-normal text-[var(--betanor-muted)]">· Admin</span></summary>
-        <form onSubmit={(event) => void saveMailSettings(event)} className="mt-2">
-        <p className="text-xs leading-5 text-[var(--betanor-muted)]">Applies to staff mailbox connections. Individual passwords are never configured here.</p>
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_100px] gap-3"><label className="text-xs font-semibold">IMAP host<InputText name="imapHost" defaultValue={mailSettings?.imapHost} /></label><label className="text-xs font-semibold">Port<InputText name="imapPort" type="number" defaultValue={mailSettings?.imapPort} /></label><label className="flex items-center gap-2 text-xs"><input type="checkbox" name="imapSecure" defaultChecked={mailSettings?.imapSecure} /> IMAP TLS</label><div />
-          <label className="text-xs font-semibold">SMTP host<InputText name="smtpHost" defaultValue={mailSettings?.smtpHost} /></label><label className="text-xs font-semibold">Port<InputText name="smtpPort" type="number" defaultValue={mailSettings?.smtpPort} /></label><label className="flex items-center gap-2 text-xs"><input type="checkbox" name="smtpSecure" defaultChecked={mailSettings?.smtpSecure} /> SMTP TLS</label><div />
-          <label className="text-xs font-semibold">Max attachment size (MB)<InputText name="maxAttachmentMb" type="number" min={1} max={50} defaultValue={Math.floor((mailSettings?.maxAttachmentBytes || 50 * 1024 * 1024) / (1024 * 1024))} /></label><div className="self-end text-[10px] text-[var(--betanor-muted)]">Portal limit 50 MB</div>
+    {settingsOpen ? <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="mailbox-settings-title" className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+        <header className="flex items-center justify-between gap-3 border-b border-[var(--betanor-border)] bg-[linear-gradient(115deg,rgba(12,44,82,.07),rgba(255,255,255,0)_64%)] px-4 py-4 sm:px-6"><div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[var(--betanor-blue)]">Preferences & connection</p><h2 id="mailbox-settings-title" className="mt-1 text-lg font-semibold text-[var(--betanor-navy)]">Mailbox settings</h2></div><button type="button" aria-label="Close mailbox settings" onClick={() => setSettingsOpen(false)} className="grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--betanor-border)] text-lg text-[var(--betanor-muted)] hover:bg-slate-50">×</button></header>
+        <div className="grid min-h-0 gap-3 overflow-y-auto p-3 sm:p-5 lg:grid-cols-2">
+          <section className="rounded-xl border border-[var(--betanor-border)] p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold text-[var(--betanor-navy)]">Your email signature</h3><p className="mt-1 text-xs leading-5 text-[var(--betanor-muted)]">Inserted in new messages, replies, and drafts. You can edit it before sending.</p></div><span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-[var(--betanor-blue)]">Personal</span></div>
+            <form onSubmit={(event) => void saveSignature(event)} className="mt-4"><label htmlFor="mailbox-signature" className="text-xs font-semibold text-[var(--betanor-navy)]">Signature text</label><textarea id="mailbox-signature" rows={5} maxLength={8000} value={signature} onChange={(event) => setSignature(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[var(--betanor-field-border)] bg-[var(--betanor-field-background)] px-3 py-2 text-sm leading-6 text-[var(--betanor-text)]" placeholder="Name\nPosition · Betanor\nPhone · website" /><div className="mt-3 rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wide text-[var(--betanor-muted)]">Preview</p><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--betanor-text)]">{signature.trim() || "Your signature will appear here."}</p></div><button disabled={busy} className="mt-3 min-h-9 rounded-lg bg-[var(--betanor-navy)] px-4 text-xs font-semibold text-white hover:bg-[var(--betanor-blue)] disabled:opacity-50">Save signature</button></form>
+          </section>
+          <section className="rounded-xl border border-[var(--betanor-border)] p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold text-[var(--betanor-navy)]">Mailbox connection</h3><p className="mt-1 break-all text-xs leading-5 text-[var(--betanor-muted)]">{account.mailbox.email_address}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${account.mailbox.status === "CONNECTED" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{account.mailbox.status === "CONNECTED" ? "Connected" : "Disconnected"}</span></div><p className="mt-3 text-xs leading-5 text-[var(--betanor-muted)]">{account.mailbox.last_synced_at ? `Last synced ${dateLabel(account.mailbox.last_synced_at)}.` : "Your messages stay in Betanor after disconnecting."} Individual mailbox credentials are encrypted and hidden from administrators.</p>
+            {account.mailbox.status !== "CONNECTED" ? <form onSubmit={(event) => void connectMailbox(event)} className="mt-4 space-y-2"><label className="block text-xs font-semibold text-[var(--betanor-navy)]">Mailbox password<InputText value={mailPassword} onChange={setMailPassword} type={showPassword ? "text" : "password"} autoComplete="current-password" required /></label><label className="flex items-center gap-2 text-xs text-[var(--betanor-muted)]"><input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} /> Show password</label><button disabled={busy || !account.encryptionConfigured} className="min-h-9 rounded-lg bg-[var(--betanor-navy)] px-4 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Connecting…" : "Connect mailbox"}</button></form> : disconnectConfirm ? <div className="mt-4 rounded-lg bg-rose-50 p-3"><p className="text-xs font-semibold text-rose-900">Disconnect this mailbox?</p><p className="mt-1 text-[11px] text-rose-800">Previously synced messages will remain available.</p><div className="mt-3 flex flex-wrap gap-2"><button onClick={() => void disconnectMailbox()} disabled={busy} className="min-h-9 rounded-lg bg-rose-700 px-3 text-xs font-semibold text-white disabled:opacity-50">Yes, disconnect</button><button onClick={() => setDisconnectConfirm(false)} className="min-h-9 rounded-lg border border-[var(--betanor-border)] px-3 text-xs font-semibold">Cancel</button></div></div> : <button onClick={() => setDisconnectConfirm(true)} disabled={busy} className="mt-4 min-h-9 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Disconnect mailbox</button>}
+            <p className="mt-4 border-t border-[var(--betanor-border)] pt-3 text-[11px] leading-5 text-[var(--betanor-muted)]">IMAP {account.settings.imapHost}:{account.settings.imapPort} · {account.settings.imapSecure ? "TLS" : "No TLS"} · SMTP {account.settings.smtpHost}:{account.settings.smtpPort} · {account.settings.smtpSecure ? "TLS" : "No TLS"}</p>
+          </section>
+          {canManageSettings ? <details className="rounded-xl border border-[var(--betanor-border)] p-4 sm:p-5 lg:col-span-2"><summary className="cursor-pointer list-none text-sm font-semibold text-[var(--betanor-navy)] [&::-webkit-details-marker]:hidden">Organization mail-server settings <span className="ml-1 text-xs font-normal text-[var(--betanor-muted)]">· Administrator</span></summary><form onSubmit={(event) => void saveMailSettings(event)} className="mt-3"><p className="text-xs leading-5 text-[var(--betanor-muted)]">Applies to staff mailbox connections. Individual mailbox passwords are never configured here.</p><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><label className="text-xs font-semibold">IMAP host<InputText name="imapHost" defaultValue={mailSettings?.imapHost} /></label><label className="text-xs font-semibold">IMAP port<InputText name="imapPort" type="number" defaultValue={mailSettings?.imapPort} /></label><label className="flex items-center gap-2 self-end text-xs"><input type="checkbox" name="imapSecure" defaultChecked={mailSettings?.imapSecure} /> IMAP TLS</label><label className="text-xs font-semibold">SMTP host<InputText name="smtpHost" defaultValue={mailSettings?.smtpHost} /></label><label className="text-xs font-semibold">SMTP port<InputText name="smtpPort" type="number" defaultValue={mailSettings?.smtpPort} /></label><label className="flex items-center gap-2 self-end text-xs"><input type="checkbox" name="smtpSecure" defaultChecked={mailSettings?.smtpSecure} /> SMTP TLS</label><label className="text-xs font-semibold">Max attachment size (MB)<InputText name="maxAttachmentMb" type="number" min={1} max={50} defaultValue={Math.floor((mailSettings?.maxAttachmentBytes || 50 * 1024 * 1024) / (1024 * 1024))} /></label></div><p className="mt-2 text-[11px] leading-4 text-[var(--betanor-muted)]">Portal storage supports 50 MB per file. The mail host may impose a smaller total-message limit.</p><button disabled={busy} className="mt-3 min-h-9 rounded-lg bg-[var(--betanor-navy)] px-4 text-xs font-semibold text-white disabled:opacity-50">Save mail settings</button></form></details> : null}
         </div>
-        <p className="mt-2 text-[11px] leading-4 text-[var(--betanor-muted)]">Storage supports resumable uploads up to 50 MB per file. Your mail host may impose a smaller total-message cap; SMTP attachments expand during encoding.</p>
-        <button disabled={busy} className="mt-3 min-h-9 rounded-lg bg-[var(--betanor-navy)] px-3 text-xs font-semibold text-white disabled:opacity-50">Save mail settings</button>
-        </form>
-      </details> : null}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--betanor-border)] bg-white p-4 sm:col-span-2 sm:px-5"><div><p className="text-sm font-semibold text-[var(--betanor-navy)]">{account.mailbox.status === "CONNECTED" ? "Connected as" : "Mailbox address"} {account.mailbox.email_address}</p><p className="mt-1 text-xs text-[var(--betanor-muted)]">Messages already synced remain in Betanor if you disconnect.</p></div>{disconnectConfirm ? <div className="flex items-center gap-2"><span className="text-xs text-[var(--betanor-muted)]">Remove mailbox connection?</span><button onClick={() => void disconnectMailbox()} disabled={busy} className="rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Yes, disconnect</button><button onClick={() => setDisconnectConfirm(false)} className="rounded-lg border border-[var(--betanor-border)] px-3 py-2 text-xs font-semibold">Cancel</button></div> : account.mailbox.status === "CONNECTED" ? <button onClick={() => setDisconnectConfirm(true)} disabled={busy} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Disconnect mailbox</button> : null}</div>
+      </section>
     </div> : null}
 
     <div className="border-b border-[var(--betanor-border)] bg-slate-50 p-2 lg:hidden">
@@ -492,7 +500,7 @@ export function EmbeddedMailbox({ canManageSettings, canReadMailbox, canSendEmai
             <div className="flex flex-wrap items-center gap-2"><label className="cursor-pointer rounded-lg border border-[var(--betanor-border)] px-3 py-2 text-xs font-semibold text-[var(--betanor-navy)] hover:bg-slate-50">＋ Attach files<input type="file" multiple className="sr-only" onChange={(event) => { const selectedFiles = Array.from(event.target.files ?? []); setFiles((current) => [...current, ...selectedFiles]); event.target.value = ""; }} /></label><span className="text-xs text-[var(--betanor-muted)]">Up to {Math.min(50, Math.floor(account.settings.maxAttachmentBytes / (1024 * 1024)))} MB each, within the combined message limit · resumable upload</span></div>
             {files.length ? <ul className="space-y-1">{files.map((file, index) => <li key={`${file.name}-${file.size}-${index}`} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs"><span className="truncate">{file.name} · {friendlyBytes(file.size)}</span><button aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, currentIndex) => currentIndex !== index))} className="ml-3 text-rose-700">Remove</button></li>)}</ul> : null}
             {draftAttachments.length ? <ul className="space-y-1">{draftAttachments.map((attachment) => <li key={attachment.id} className="text-xs text-[var(--betanor-muted)]">Attached: {attachment.file_name} · {friendlyBytes(Number(attachment.size_bytes))}</li>)}</ul> : null}
-            <p className="text-xs text-[var(--betanor-muted)]">Your saved signature will be appended when sending.</p>
+            <p className="text-xs text-[var(--betanor-muted)]">Your saved signature is included above and can be edited before sending.</p>
           </div>
           <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-[var(--betanor-border)] bg-white/95 p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur"><button disabled={busy} onClick={() => void saveDraft(false)} className="min-h-10 rounded-lg border border-[var(--betanor-border)] px-4 text-xs font-semibold text-[var(--betanor-navy)] disabled:opacity-50">{busy ? "Saving…" : "Save draft"}</button>{canSendEmail ? <button disabled={busy || account.mailbox.status !== "CONNECTED"} onClick={() => void saveDraft(true)} className="min-h-10 rounded-lg bg-[var(--betanor-navy)] px-5 text-xs font-semibold text-white hover:bg-[var(--betanor-blue)] disabled:opacity-50">{busy ? "Sending…" : "Send email"}</button> : null}</div>
         </div> : selected ? <div className="flex h-full min-w-0 flex-col">

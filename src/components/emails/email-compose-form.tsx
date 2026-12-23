@@ -25,6 +25,13 @@ const modules = [
 type EmailLink = { module: string; recordId: string; recordLabel: string };
 type Option = { id: string; module: string; label: string };
 
+function bodyHtmlWithSignature(bodyHtml: string, signatureText: string) {
+  const signature = signatureText.trim();
+  if (!signature || letterHtmlToText(bodyHtml).trimEnd().endsWith(signature)) return bodyHtml;
+  const signatureHtml = emailTextToHtml(signature);
+  return bodyHtml.trim() ? `${bodyHtml}<p><br /></p>${signatureHtml}` : signatureHtml;
+}
+
 export function EmailComposeForm({
   initialTo = "",
   initialCc = "",
@@ -35,6 +42,7 @@ export function EmailComposeForm({
   initialLinks,
   initialMessageId,
   parentMessageId,
+  signatureText = "",
   deliveryConfigured,
 }: {
   initialTo?: string;
@@ -46,6 +54,7 @@ export function EmailComposeForm({
   initialLinks?: EmailLink[];
   initialMessageId?: string;
   parentMessageId?: string;
+  signatureText?: string;
   deliveryConfigured: boolean;
 }) {
   const router = useRouter();
@@ -58,7 +67,7 @@ export function EmailComposeForm({
   const [feedback, setFeedback] = useState("");
   const [savedDraftId, setSavedDraftId] = useState("");
   const [subject, setSubject] = useState(initialSubject);
-  const [bodyHtml, setBodyHtml] = useState(initialBodyHtml || emailTextToHtml(initialBody));
+  const [bodyHtml, setBodyHtml] = useState(() => bodyHtmlWithSignature(initialBodyHtml || emailTextToHtml(initialBody), signatureText));
   const body = letterHtmlToText(bodyHtml);
 
   async function findRecords() {
@@ -131,7 +140,7 @@ export function EmailComposeForm({
       <div><FieldLabel required htmlFor="email-to">To</FieldLabel><Input id="email-to" name="to" type="text" required defaultValue={initialTo} placeholder="name@example.com; another@example.com" autoComplete="off" /><p className="mt-1 text-xs text-[var(--betanor-muted)]">Separate addresses with commas or semicolons.</p></div>
       <div><FieldLabel htmlFor="email-cc">CC</FieldLabel><Input id="email-cc" name="cc" type="text" defaultValue={initialCc} placeholder="Optional copy recipients" autoComplete="off" /></div>
       <div><FieldLabel required htmlFor="email-subject">Subject</FieldLabel><Input id="email-subject" name="subject" required maxLength={250} value={subject} onChange={(event) => setSubject(event.target.value)} /></div>
-      <div><FieldLabel required htmlFor="email-body">Message</FieldLabel><input type="hidden" name="body" value={body} /><LetterEditor id="email-body" value={bodyHtml} onChange={setBodyHtml}/><p className="mt-2 text-xs text-[var(--betanor-muted)]">Formatting includes Word style headings, fonts and sizes, bullets and numbering, colors, highlights, alignment, indents, line spacing, links, tables, and more.</p></div>
+      <div><FieldLabel required htmlFor="email-body">Message</FieldLabel><input type="hidden" name="body" value={body} /><LetterEditor id="email-body" value={bodyHtml} onChange={setBodyHtml}/><p className="mt-2 text-xs text-[var(--betanor-muted)]">Your saved signature is included in this draft. Edit it here before sending if needed.</p><p className="mt-2 text-xs text-[var(--betanor-muted)]">Formatting includes Word style headings, fonts and sizes, bullets and numbering, colors, highlights, alignment, indents, line spacing, links, tables, and more.</p></div>
     </Card>
 
     <Card className="p-5 sm:p-6">
