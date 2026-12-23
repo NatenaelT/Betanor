@@ -37,7 +37,12 @@ export async function deliverPortalEmail(input: {
   }
   const password = await getMailboxPassword(input.supabase, mailbox.id);
   const settings = await mailboxSettings(input.supabase, input.workspaceId);
+  const { data: workspace } = await input.supabase.from("workspaces")
+    .select("name,legal_name")
+    .eq("id", input.workspaceId)
+    .maybeSingle();
   const transporter = createSmtpTransport(settings, mailbox.email_address, password);
+  const senderName = workspace?.legal_name?.trim() || workspace?.name?.trim() || "Betanor";
   const signature = typeof mailbox.signature_text === "string" ? mailbox.signature_text.trim() : "";
   const appendSignature = Boolean(signature && !input.body.trimEnd().endsWith(signature));
   const body = appendSignature
@@ -46,7 +51,7 @@ export async function deliverPortalEmail(input: {
   const html = input.bodyHtml?.trim() ? sanitizeLetterHtml(input.bodyHtml) : safeMessageHtml(input.body);
   try {
     const result = await transporter.sendMail({
-      from: { name: mailbox.email_address, address: mailbox.email_address },
+      from: { name: senderName, address: mailbox.email_address },
       to: input.to,
       cc: input.cc.length ? input.cc : undefined,
       replyTo: mailbox.email_address,
