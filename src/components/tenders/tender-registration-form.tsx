@@ -5,6 +5,8 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { FieldLabel, Input } from "@/components/ui/input";
+import { createClient } from "@/lib/supabase/client";
+import { MAX_PRIVATE_UPLOAD_BYTES, uploadPrivateFileResumable } from "@/lib/supabase/resumable-upload";
 import { tenderCategories, tenderStatuses } from "@/lib/tender-registration";
 
 const procurementMethods = ["Open tender", "National competitive bidding", "International competitive bidding", "Request for quotation", "Request for proposal", "Framework agreement", "Direct procurement", "Other"] as const;
@@ -157,6 +159,7 @@ export function TenderRegistrationForm({
 
   async function uploadAttachments(tenderId: string, files: File[]) {
     for (const file of files) {
+      if (file.size > MAX_PRIVATE_UPLOAD_BYTES) throw new Error(`${file.name} is larger than the 50 MB file limit.`);
       const requirementResponse = await fetch(`/api/tenders/${tenderId}/requirements`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -164,11 +167,27 @@ export function TenderRegistrationForm({
       });
       const requirementData = await requirementResponse.json().catch(() => ({}));
       if (!requirementResponse.ok || !requirementData.requirement?.id) throw new Error(requirementData.error || `Could not attach ${file.name}.`);
-      const form = new FormData();
-      form.set("file", file);
-      const uploadResponse = await fetch(`/api/tenders/${tenderId}/requirements/${requirementData.requirement.id}/attachment`, { method: "POST", body: form });
-      const uploadData = await uploadResponse.json().catch(() => ({}));
-      if (!uploadResponse.ok) throw new Error(uploadData.error || `Could not upload ${file.name}.`);
+      const requirementId = String(requirementData.requirement.id);
+      const safeName = file.name.replace(/[^a-z0-9._-]/gi, "_").slice(0, 160) || "attachment";
+      const storagePath = `${tenderId}/${requirementId}/${crypto.randomUUID()}-${safeName}`;
+      try {
+        await uploadPrivateFileResumable("betanor-tender-checklists", storagePath, file, (percentage) => {
+          setMessage(`Uploading ${file.name} securely… ${percentage}%`);
+        });
+        const uploadResponse = await fetch(`/api/tenders/${tenderId}/requirements/${requirementId}/attachment`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ storagePath, fileName: file.name, mimeType: file.type, sizeBytes: file.size }),
+        });
+        const uploadData = await uploadResponse.json().catch(() => ({}));
+        if (!uploadResponse.ok) throw new Error(uploadData.error || `Could not upload ${file.name}.`);
+      } catch (error) {
+        try {
+          await createClient().storage.from("betanor-tender-checklists").remove([storagePath]);
+          await fetch(`/api/tenders/${tenderId}/requirements?requirementId=${encodeURIComponent(requirementId)}`, { method: "DELETE" });
+        } catch { /* Preserve the original upload error for the form. */ }
+        throw error;
+      }
     }
   }
 
@@ -300,7 +319,7 @@ export function TenderRegistrationForm({
     </Section> : null}
 
     <Section title="Attachments" hint="Optional private checklist files. PDF and image files can be previewed; supported office files are downloadable.">
-      <div className="sm:col-span-2"><FieldLabel htmlFor="tender-attachments">Upload tender documents</FieldLabel><Input id="tender-attachments" name="attachments" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.txt" /><p className="mt-1 text-xs text-[var(--betanor-muted)]">Files use the existing private tender storage and access controls. Add files only when you have permission to share them internally.</p></div>
+      <div className="sm:col-span-2"><FieldLabel htmlFor="tender-attachments">Upload tender documents</FieldLabel><Input id="tender-attachments" name="attachments" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.txt" /><p className="mt-1 text-xs text-[var(--betanor-muted)]">Private, resumable uploads up to 50 MB per file. Add files only when you have permission to share them internally.</p></div>
     </Section>
 
     {message ? <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900" role="status">{message}{existingTenderId ? <> <Link className="font-semibold underline" href={`/workspace/tenders/${existingTenderId}`}>View the existing tender</Link></> : null}</p> : null}

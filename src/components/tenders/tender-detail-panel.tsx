@@ -11,6 +11,8 @@ import { TenderGuaranteesSection } from "@/components/tenders/tender-guarantees-
 import { TenderOfferEditor, type TenderOffer } from "@/components/tenders/tender-offer-editor";
 import { TenderRegistrationForm } from "@/components/tenders/tender-registration-form";
 import { useAppDialog } from "@/components/ui/app-dialog-provider";
+import { createClient } from "@/lib/supabase/client";
+import { MAX_PRIVATE_UPLOAD_BYTES, uploadPrivateFileResumable } from "@/lib/supabase/resumable-upload";
 
 const checklistCategories = [
   "Technical",
@@ -278,10 +280,34 @@ export function TenderDetailPanel({
       setMessage("Choose a file first. Uploads are optional.");
       return;
     }
-    const result = await request(`/api/tenders/${tender.id}/requirements/${item.id}/attachment`, "POST", form);
-    if (result) {
+    if (file.size > MAX_PRIVATE_UPLOAD_BYTES) {
+      setMessage("Checklist files may be up to 50 MB each.");
+      return;
+    }
+    const safeName = file.name.replace(/[^a-z0-9._-]/gi, "_").slice(0, 160) || "attachment";
+    const storagePath = `${tender.id}/${item.id}/${crypto.randomUUID()}-${safeName}`;
+    setBusy(true);
+    setMessage("Starting secure resumable upload…");
+    try {
+      await uploadPrivateFileResumable("betanor-tender-checklists", storagePath, file, (percentage) => {
+        setMessage(`Uploading file securely… ${percentage}%`);
+      });
+      const response = await fetch(`/api/tenders/${tender.id}/requirements/${item.id}/attachment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storagePath, fileName: file.name, mimeType: file.type, sizeBytes: file.size }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "The uploaded file could not be attached to this checklist item.");
       setMessage("Checklist file uploaded.");
       window.location.reload();
+    } catch (error) {
+      try {
+        await createClient().storage.from("betanor-tender-checklists").remove([storagePath]);
+      } catch { /* Keep the upload error visible if cleanup cannot complete. */ }
+      setMessage(error instanceof Error ? error.message : "Checklist file upload failed.");
+    } finally {
+      setBusy(false);
     }
   }
 

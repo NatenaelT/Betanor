@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
@@ -6,7 +5,7 @@ import { resolveWorkspace } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
 
-const maxFileSize = 15 * 1024 * 1024;
+const maxFileSize = 50 * 1024 * 1024;
 const allowedTypes = new Set([
   "application/pdf",
   "application/msword",
@@ -56,24 +55,35 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id, requirementId } = await params;
   const result = await context(id, requirementId, true);
   if (result.error) return result.error;
-  const form = await request.formData();
-  const file = form.get("file");
-  if (!(file instanceof File) || !file.size) return NextResponse.json({ error: "Choose a file to upload." }, { status: 422 });
-  if (file.size > maxFileSize) return NextResponse.json({ error: "Checklist files must be 15 MB or smaller." }, { status: 413 });
-  if (!allowedTypes.has(file.type)) return NextResponse.json({ error: "Use a PDF, Office document, PNG/JPEG image, or plain-text file." }, { status: 415 });
+  const body = await request.json().catch(() => ({}));
+  const path = typeof body.storagePath === "string" ? body.storagePath : "";
+  const fileName = typeof body.fileName === "string" ? body.fileName.trim().slice(0, 200) : "";
+  const mimeType = typeof body.mimeType === "string" ? body.mimeType.slice(0, 180) : "";
+  const sizeBytes = Number(body.sizeBytes);
+  const prefix = `${id}/${requirementId}/`;
+  const leafName = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+  const safeName = fileName.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(-120) || "attachment";
+  if (!fileName || !leafName || leafName.includes("/") || !leafName.endsWith(`-${safeName}`)
+    || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1) {
+    return NextResponse.json({ error: "Upload metadata is invalid." }, { status: 422 });
+  }
+  if (sizeBytes > maxFileSize) return NextResponse.json({ error: "Checklist files may be up to 50 MB each." }, { status: 413 });
+  if (!allowedTypes.has(mimeType)) return NextResponse.json({ error: "Use a PDF, Office document, PNG/JPEG image, or plain-text file." }, { status: 415 });
 
-  const safeName = file.name.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(-120) || "attachment";
-  const path = `${id}/${requirementId}/${randomUUID()}-${safeName}`;
-  const { error: uploadError } = await result.supabase!.storage.from("betanor-tender-checklists")
-    .upload(path, file, { contentType: file.type, upsert: false });
-  if (uploadError) return NextResponse.json({ error: uploadError.message }, { status: 502 });
+  const { data: storageFiles, error: storageError } = await result.supabase!.storage.from("betanor-tender-checklists")
+    .list(`${id}/${requirementId}`, { limit: 10, search: leafName });
+  const uploadedFile = (storageFiles ?? []).find((file) => file.name === leafName);
+  const actualSize = Number(uploadedFile?.metadata?.size);
+  if (storageError || !uploadedFile || !Number.isSafeInteger(actualSize) || actualSize !== sizeBytes) {
+    return NextResponse.json({ error: "The resumable upload could not be verified. Please retry." }, { status: 409 });
+  }
 
   const { error: updateError } = await result.supabase!.from("tender_requirements")
     .update({
       attachment_path: path,
-      attachment_file_name: file.name.slice(0, 200),
-      attachment_mime_type: file.type,
-      attachment_size_bytes: file.size,
+      attachment_file_name: fileName,
+      attachment_mime_type: mimeType,
+      attachment_size_bytes: actualSize,
       attachment_uploaded_at: new Date().toISOString(),
     })
     .eq("id", requirementId)
@@ -85,7 +95,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (result.requirement!.attachment_path) {
     await result.supabase!.storage.from("betanor-tender-checklists").remove([result.requirement!.attachment_path]);
   }
-  return NextResponse.json({ uploaded: true, fileName: file.name });
+  return NextResponse.json({ uploaded: true, fileName });
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string; requirementId: string }> }) {
