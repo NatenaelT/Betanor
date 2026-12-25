@@ -6,7 +6,7 @@ import { ChatMessage, type ChatMessageRecord } from "@/components/chat/chat-mess
 import { createClient } from "@/lib/supabase/client";
 
 const PAGE_SIZE = 50;
-const messageFields = "id,body,sender_kind,sender_profile_id,is_internal,read_at,edited_at,deleted_at,attachment_name,task_id,project_id,telegram_sender_label,telegram_group_chat_id,telegram_group_message_id,created_at";
+const messageFields = "id,body,sender_kind,sender_profile_id,is_internal,read_at,edited_at,deleted_at,attachment_name,task_id,project_id,reply_to_message_id,poll_vote_revision,reaction_revision,telegram_sender_label,telegram_group_chat_id,telegram_group_message_id,created_at";
 
 function asMessage(value: unknown): ChatMessageRecord | null {
   if (!value || typeof value !== "object") return null;

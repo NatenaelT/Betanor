@@ -127,7 +127,7 @@ function CustomerChatWidgetContent({ customerId: providedCustomerId }: { custome
     const conversationId = conversation?.id && !conversation.id.startsWith("guest:") ? conversation.id : null;
     if (!open || !conversationId) return;
     const supabase = createClient();
-    const channel = supabase.channel(`betanor-chat-presence-${conversationId}`)
+    const channel = supabase.channel(`betanor-chat-presence-${conversationId}`, { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "chat_messages", filter: `conversation_id=eq.${conversationId}` }, (payload) => {
         if (payload.eventType === "DELETE") {
           const removedId = (payload.old as Record<string, unknown>).id;

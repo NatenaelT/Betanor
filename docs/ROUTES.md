@@ -12,13 +12,16 @@
 
 The People navigation exposes Recruitment, Shortlisting, Interviews, and Vacancy templates as role-filtered links. Private candidate files are opened through short-lived signed URLs; no public object URL is issued.
 
-## Noren first integrated release
+## Noren and CRM communication
 
-- `/workspace/noren` redirects to `/workspace/noren/inbox`.
+- `/workspace/noren` redirects to `/workspace/chats?view=internal&kind=all`.
 - `/workspace/noren/inbox` shows the signed-in staff member's canonical notifications, unread and assigned-task filters, read/unread actions and authorized links.
 - `/api/noren/notifications` provides recipient-scoped paginated GET and own-read-state PATCH. It does not create notifications.
 - `/portal/notifications` shows customer support notifications only for currently authorized customer tickets, with the same read/unread interactions.
-- `/workspace/chats` and `/workspace/support` remain the canonical communication routes and appear under Noren navigation. Unimplemented channels/calls are not linked as if available.
+- `/workspace/chats?view=internal` is the Noren staff surface. `kind=all|private|groups|channels|unread|directory` filters the participant-scoped conversation register; archive and trash are recoverable staff views. Groups, channels, personal folders, scheduling, polls, reactions, replies, and presence controls reuse existing conversation/message tables.
+- `/workspace/chats?view=support` is the CRM customer-chat inbox and requires `chat.manage`. It is exposed under Sales & clients, not Noren. Customer users remain on the public/portal chat surfaces and cannot see this staff inbox.
+- `/workspace/support` and `/workspace/support/tickets/[id]` remain the separate IT support workflow.
+- Audio/video call routes and provider-backed session screens are not implemented in this release; no menu item suggests that calls are available.
 
 The route map below records the target App Router surface. Public and core workspace routes marked as implemented are live; remaining routes stay planned until their module phase is approved.
 
